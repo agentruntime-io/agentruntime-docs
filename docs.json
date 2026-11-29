@@ -230,7 +230,7 @@
         "expanded": true,
         "pages": [
           "ai/llm-providers",
-          "ai/autopilot-and-chat",
+          "ai/copilot-and-chat",
           "ai/claude-sessions-chat",
           "ai/agents",
           "ai/memory"
@@ -312,6 +312,11 @@
     {
       "source": "/integrations/inbound-webhook-wizard",
       "destination": "/integrations/triggers",
+      "permanent": true
+    },
+    {
+      "source": "/ai/autopilot-and-chat",
+      "destination": "/ai/copilot-and-chat",
       "permanent": true
     }
   ]
