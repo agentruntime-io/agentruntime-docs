@@ -36,7 +36,7 @@ The Copilot knows which page, workspace, and project you are working in, so you 
 | Mode | What it does |
 |------|--------------|
 | **Ask** | Answers questions about your workspace only ("Answers only" on the button). It does not change anything |
-| **Act** | Can also act on the workspace ("Can act on workspace…" on the button): open pages and workflows, run workflows, edit a workflow's draft, and open setup forms |
+| **Act** | Can also act on the workspace ("Can act on workspace…" on the button): open pages and workflows, run workflows, create workflows, add or change their steps in the draft, and open setup forms |
 
 Start in **Ask** if you want to explore. Switch to **Act** when you want it to make changes. The mode button is easy to miss: a chat can open in **Ask**, so a request to create or change something gets an answer instead of an action. If that happens, switch the mode and ask again.
 
@@ -48,18 +48,20 @@ In **Act** mode you can ask it to:
 - **Explain** how something works, or why a run failed
 - **Check** a workflow for errors before you run it
 - **Run** a workflow, or **pause, resume, or stop** a run
-- **Edit** a workflow's draft (see below)
+- **Create** a workflow, and **add or change** its steps in the draft (see below)
 - **Publish** a version of a workflow
 - **Open a setup form** for connecting an MCP server, adding an LLM provider, or setting up an inbound webhook. See [Inbound webhook wizard](/integrations/inbound-webhook-wizard)
 
-### Editing a workflow's draft
+### Creating and editing a workflow
 
-When you ask the Copilot to change a workflow, it reads the workflow first and checks the new graph before it saves anything. It saves the result as a new **draft** revision and tells you which revision it made. The version you published is not touched: the Copilot publishes only when you ask it to.
+On an empty canvas, the **Build it** button and the example chips send your description to the Copilot. In **Act** mode it builds the workflow in the draft. In **Ask** mode it only answers.
+
+When you ask the Copilot to create or change a workflow, it reads the workflow first and checks the new graph before it saves anything. It saves the result as a new **draft** revision and tells you which revision it made. The version you published is not touched: the Copilot publishes only when you ask it to.
 
 - **Undo:** ask the Copilot to undo the change. It restores the previous revision. You can also undo changes from the workflow's history.
-- **Workflow Studio:** if the workflow is open in Workflow Studio, the canvas refreshes with the new draft. If you have unsaved edits there, Studio asks you to reload instead, so your edits are not overwritten.
+- **Workflow Studio:** if the workflow is open in Workflow Studio, the canvas refreshes with the new draft. If you have unsaved edits there, Studio asks you to reload instead.
 
-Always look at what it changed before you rely on it. See [Workflow Studio](/workflows/studio) for the canvas, and [Draft and published versions](/workflows/studio#draft-and-published-versions) for what a draft is.
+Always look at what it changed before you rely on it. See [Create a workflow](/workflows/create-a-workflow#build-it-with-the-copilot) for the blank canvas, [Workflow Studio](/workflows/studio) for the canvas, and [Draft and published versions](/workflows/studio#draft-and-published-versions) for what a draft is.
 
 ## Conversations
 
@@ -97,7 +99,7 @@ The team workspace at [space.agentruntime.io](https://space.agentruntime.io) is 
 | I do not see **Open chat** | Look for the speech-bubble icon, the last of the three icons at the right of the top bar. If it is not there, the chat panel may not be available in your workspace. Ask [support](mailto:support@agentruntime.io) |
 | The Setup guide card covers the chat box | Collapse the Setup guide with its arrow, click **Remind me tomorrow**, or click **Don't show again** to hide it for good |
 | It answers but does not change anything | You are in **Ask** mode. Switch to **Act** |
-| **Build it** left my canvas empty | The Copilot may have answered with a plan instead of changing the draft. Switch to **Act** mode and ask it to build the steps, or drag steps from the palette or pick a recipe |
+| **Build it** left my canvas empty | The chat may be in **Ask** mode, where the Copilot only answers. Switch to **Act** and ask again, or drag steps from the palette or pick a recipe |
 | It cannot do something | It follows your role. A `project_viewer` cannot create or run workflows |
 | A reply is wrong or out of date | Tell it what is wrong, or check the page yourself. Assistants can make mistakes. If it edited a workflow, ask it to undo the change |
 
