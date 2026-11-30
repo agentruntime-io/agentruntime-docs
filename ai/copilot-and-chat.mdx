@@ -1,0 +1,111 @@
+---
+title: Copilot and chat
+description: Ask the Copilot questions, or let it act on your workspace by opening pages, running workflows, and editing a workflow's draft.
+---
+
+The **Copilot** is the AI assistant built into the Console. Every workspace has one: it is the built-in agent, shown on the Agents page as **Workspace Copilot**. You type what you want in plain language, and it can answer questions about your workspace or do the work for you, such as creating a workflow or starting a run.
+
+This page is for anyone using the Console. You do not need any setup beyond signing in.
+
+## Open the Copilot
+
+<Steps>
+  <Step title="Open the chat panel">
+    In the [Console](https://console.agentruntime.io), click the speech-bubble icon, **Open chat**, at the right end of the top bar. It is the last of three icons: the bell (notifications), a gauge (credits) and the speech bubble. None of them has a text label. The chat panel opens on the right and pushes the page content to the side.
+  </Step>
+  <Step title="Pick a mode">
+    Below the message box, choose **Ask** or **Act** (click the mode button to switch). See [Ask and Act](#ask-and-act).
+  </Step>
+  <Step title="Type a message">
+    For example: "Create a workflow that emails me a summary of yesterday's orders." Press send.
+  </Step>
+</Steps>
+
+**What you should see:** an empty chat titled **New chat** with **Console** under it, three starter chips under **What do you want to know?** (**Teach me workflows**, **What is a workflow?**, **Beginner example**), and a box that reads **Ask about workflows, settings, or how things work…**. Under the box are a mode button (**Ask** or **Act**), a model picker, a microphone and a send button. The reply streams into the panel as it is written.
+
+<Note>
+  A starter chip does not send the words on the chip. For example, **What is a workflow?** sends a longer question ("What is a workflow and how do steps connect to each other?") and renames the chat after it. The first answers are general explanations: in testing they did not mention the user's own workflows or this product's step types. Ask about your own workspace by name to get answers about it.
+</Note>
+
+In **Act** mode, any action it takes (opening Workflow Studio, editing a workflow) appears in the conversation.
+
+The Copilot knows which page, workspace, and project you are working in, so you can say "this workflow" when you have one open. It can only do what your role allows.
+
+## Ask and Act
+
+| Mode | What it does |
+|------|--------------|
+| **Ask** | Answers questions about your workspace only ("Answers only" on the button). It does not change anything |
+| **Act** | Can also act on the workspace ("Can act on workspace…" on the button): open pages and workflows, run workflows, create workflows, add or change their steps in the draft, and open setup forms |
+
+Start in **Ask** if you want to explore. Switch to **Act** when you want it to make changes. The mode button is easy to miss: a chat can open in **Ask**, so a request to create or change something gets an answer instead of an action. If that happens, switch the mode and ask again.
+
+## What the Copilot can do with workflows
+
+In **Act** mode you can ask it to:
+
+- **Open** Workflow Studio, a workflow, Command Center, or another page
+- **Explain** how something works, or why a run failed
+- **Check** a workflow for errors before you run it
+- **Run** a workflow, or **pause, resume, or stop** a run
+- **Create** a workflow, and **add or change** its steps in the draft (see below)
+- **Publish** a version of a workflow
+- **Open a setup form** for connecting an MCP server, adding an LLM provider, or setting up an inbound webhook. See [Inbound webhook wizard](/integrations/inbound-webhook-wizard)
+
+### Creating and editing a workflow
+
+On an empty canvas, the **Build it** button and the example chips send your description to the Copilot. In **Act** mode it builds the workflow in the draft. In **Ask** mode it only answers.
+
+When you ask the Copilot to create or change a workflow, it reads the workflow first and checks the new graph before it saves anything. It saves the result as a new **draft** revision and tells you which revision it made. The version you published is not touched: the Copilot publishes only when you ask it to.
+
+- **Undo:** ask the Copilot to undo the change. It restores the previous revision. You can also undo changes from the workflow's history.
+- **Workflow Studio:** if the workflow is open in Workflow Studio, the canvas refreshes with the new draft. If you have unsaved edits there, Studio asks you to reload instead.
+
+Always look at what it changed before you rely on it. See [Create a workflow](/workflows/create-a-workflow#build-it-with-the-copilot) for the blank canvas, [Workflow Studio](/workflows/studio) for the canvas, and [Draft and published versions](/workflows/studio#draft-and-published-versions) for what a draft is.
+
+## Conversations
+
+The panel keeps your past conversations.
+
+- Click **New chat** to start a fresh conversation. The Copilot names the chat topic itself.
+- Click **Chat history** to search your conversations, reopen one, or delete one.
+
+Conversations belong to you and to the project you were in. They are separate from workflow runs.
+
+## Pick a model and use voice
+
+The message box has a model picker, which lists the models your workspace can use. The chat starts on **gpt-4o-mini**. Some models appear twice, once by display name (**Claude Haiku 5.5**) and once by raw ID with a tag (`claude-haiku-5-5 [Your key]`, which uses your own key). A warning triangle marks a model with no account for the selected source. See [LLM providers](/ai/llm-providers). A microphone button starts a voice session, where you talk to the Copilot instead of typing.
+
+## Open a chat in your IDE
+
+Once you are in a saved conversation, the top of the chat panel shows a small monitor icon named **Open in IDE**. Its tooltip says "Open this chat in VS Code / Cursor". Click it to open the same chat in your editor.
+
+The Console asks your computer to open a `vscode://` link and shows "Opening in IDE". If nothing happens, install the AgentRuntime workbench in your editor and sign in. The Console says so in the message.
+
+The icon is not there on a **New chat** that you have not started, and it is greyed out while a reply is being written.
+
+## Chat with your team
+
+The team workspace at [space.agentruntime.io](https://space.agentruntime.io) is a separate app for team channels, direct messages, and agent conversations. The Copilot is available there too, with the same **Ask** and **Act** modes. Use the Console panel for your own questions to the Copilot, and the team workspace to talk with colleagues and agents.
+
+## Agents are different
+
+**Agents** (in the sidebar) are reusable AI workers that you set up, give tools to, and use in workflows or team chat. The Copilot is the built-in agent that helps you operate the Console, and the agents you create are separate from it. To create an agent, choose when it replies, or debug one of its runs, see [Agents](/ai/agents). For a chat that runs one workflow run across many messages, see [Conversation sessions](/workflows/conversation-sessions).
+
+## Common problems
+
+| Problem | What to do |
+|---------|------------|
+| I do not see **Open chat** | Look for the speech-bubble icon, the last of the three icons at the right of the top bar. If it is not there, the chat panel may not be available in your workspace. Ask [support](mailto:support@agentruntime.io) |
+| The Setup guide card covers the chat box | Collapse the Setup guide with its arrow, click **Remind me tomorrow**, or click **Don't show again** to hide it for good |
+| It answers but does not change anything | You are in **Ask** mode. Switch to **Act** |
+| **Build it** left my canvas empty | The chat may be in **Ask** mode, where the Copilot only answers. Switch to **Act** and ask again, or drag steps from the palette or pick a recipe |
+| It cannot do something | It follows your role. A `project_viewer` cannot create or run workflows |
+| A reply is wrong or out of date | Tell it what is wrong, or check the page yourself. Assistants can make mistakes. If it edited a workflow, ask it to undo the change |
+
+## Next steps
+
+- [Agents](/ai/agents): create agents and debug their runs
+- [Workflow Studio](/workflows/studio): edit what the Copilot built
+- [Command Center](/workflows/command-center): follow runs and approve tasks
+- [Memory](/ai/memory): long-term knowledge for agents
