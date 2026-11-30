@@ -1,7 +1,7 @@
 ---
 title: Create a workflow from a recipe or from scratch
 sidebarTitle: Create a workflow
-description: Start a new workflow from a recipe or a blank canvas, and what the Copilot box on an empty canvas can and cannot do today.
+description: Start a new workflow from a recipe or a blank canvas, and build it by hand or with the Copilot.
 ---
 
 You can start a workflow from a ready-made recipe or from a blank canvas. Both start from **Create workflow** on the **Workflows** page.
@@ -46,29 +46,28 @@ Click **Blank canvas** in the recipe dialog. The workflow opens as **Untitled wo
 
 It offers a text box (**Describe what you want this workflow to do…**), a **Build it** button, example chips (**Draft → approve → send**, **Summarize and notify**, **Simple 2-step starter**), and **or pick a recipe**.
 
-Build the workflow by dragging steps from the palette on the left. See [Build your first workflow](/workflows/build-your-first-workflow) for a complete walkthrough, and [Step types](/workflows/step-types) for what each step does.
+Build the workflow by dragging steps from the palette on the left, or describe it to the Copilot (see [Build it with the Copilot](#build-it-with-the-copilot)). See [Build your first workflow](/workflows/build-your-first-workflow) for a complete walkthrough, and [Step types](/workflows/step-types) for what each step does.
 
 <Frame caption="A blank canvas with the Copilot card">
   <img src="/images/workflows/studio-blank-canvas-copilot.png" alt="Workflow Studio with Untitled workflow open and 0 nodes, the step palette on the left, and in the center the card What should this workflow do? with a text box, a Build it button, the examples Draft → approve → send, Summarize and notify and Simple 2-step starter, and an or pick a recipe link" />
 </Frame>
 
-## The Copilot box does not add steps yet
+## Build it with the Copilot
 
-<Warning>
-  **Build it** and the line "Copilot can build the first steps for you" do not add steps to the canvas today. The Copilot cannot edit the canvas. After you click, the canvas stays empty, even if a message says it is working. The reply in the chat panel may describe a plan or a blueprint to build by hand, or it may leave the canvas for the workflow list.
-</Warning>
+On an empty canvas, the **Build it** button and the example chips send your description to the Copilot in the chat panel. An example chip sends its text straight away. Type your own sentence in the box if you want to write it yourself.
 
-What to do instead:
+What happens next depends on the chat mode:
 
-- Drag steps from the palette onto the canvas.
-- Pick a recipe, either from the **or pick a recipe** link or from **Create workflow**.
-- Use the Copilot's reply as a plan, then build the steps yourself.
+- **Act:** the Copilot builds the workflow in the draft. It reads the workflow, checks the new graph, saves a new draft revision, and tells you the revision.
+- **Ask:** the Copilot only answers. It does not change the draft. Switch the chat to **Act** and ask again.
 
-The example chips send their text to the Copilot immediately, before you can edit it. Type your own sentence in the box if you want to see the plan first. See [Autopilot and chat](/ai/autopilot-and-chat).
+In **Act** mode:
 
-<Note>
-  Each failed **Build it** can leave an extra empty **Untitled workflow** in the **Workflows** list. Archive it from the list if you do not need it.
-</Note>
+- You can ask it to undo a change. It restores the previous revision.
+- It publishes only when you ask.
+- If the workflow is open in Workflow Studio, the canvas refreshes. If you have unsaved edits, Studio asks you to reload instead.
+
+You can still drag steps from the palette, or pick a recipe from the **or pick a recipe** link or from **Create workflow**. See [Copilot and chat](/ai/copilot-and-chat).
 
 ## Next steps
 

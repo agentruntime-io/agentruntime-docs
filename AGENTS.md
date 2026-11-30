@@ -49,7 +49,7 @@ Use AgentRuntime product terms consistently:
 | **Run** | Single workflow execution |
 | **Draft** | The editable copy of a workflow, as the Console shows it (chip **Draft**, tab **Draft revisions**, the **Runs** choice **Draft**). The API and the Platform MCP call it **Live**; say "the draft (called Live in the API)" when a page covers both. Not "in production". |
 | **Published version** | A frozen, numbered copy of the draft. **Last published** is the newest one. |
-| **Autopilot** | Console copilot in Chat |
+| **Copilot** | The built-in agent in every workspace; modes Ask and Act |
 | **PAT** | Personal access token for API access |
 
 ### Roles
@@ -116,7 +116,7 @@ workflows/          Studio, Command Center, step types, runs, patterns, human ta
 integrations/       Integration setup (connections, MCP, custom MCP, auth, triggers, catalog index)
 connectors/         One MDX per MCP adapter slug (40 Go connectors)
 guides/             End-to-end multi-connector workflow recipes (index + 5 tutorials)
-ai/                 LLM providers, Autopilot, chat, memory (mark preview if Console UI flag off)
+ai/                 LLM providers, Copilot, chat, memory (mark preview if Console UI flag off)
 api/                REST overview, authentication, examples, reference, Platform MCP
 ```
 
