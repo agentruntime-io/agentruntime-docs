@@ -227,6 +227,10 @@ The **SQL** tab runs SQL against the selected database. It starts with a query f
 
 If the query fails, the tab shows **Query failed** with the reason.
 
+<Note>
+SQL you run in the **SQL** tab skips the rules for file columns: ids aren't checked, and files you remove or overwrite stay in Files. Change file columns in the **Data** tab or through the API. The tab shows this note when the database has a file column.
+</Note>
+
 ### The Data API tab
 
 The **Data API** tab helps you call a table over HTTP from your own code. It builds an example request. It does not send one.
