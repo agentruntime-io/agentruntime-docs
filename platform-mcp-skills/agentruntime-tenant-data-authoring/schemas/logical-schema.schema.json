@@ -60,6 +60,15 @@
           "minimum": 1,
           "description": "Required when type is vector."
         },
+        "array": {
+          "type": "boolean",
+          "description": "List column: holds a list of `type` values (a Postgres array, e.g. short_text becomes varchar(255)[]). Values are JSON arrays; filter with contains, overlaps, length_gte, length_lte, is_null, is_not_null. Not allowed with vector, primary_key, auto_generate, unique or references. An existing column cannot be changed between a list and a single value."
+        },
+        "max_items": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Most items a list column may hold. Requires array: true."
+        },
         "required": { "type": "boolean" },
         "primary_key": { "type": "boolean" },
         "auto_generate": { "type": "boolean" },

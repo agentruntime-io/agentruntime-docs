@@ -36,7 +36,9 @@ If you cannot create databases, the **Create database** button is greyed out. Se
     Enter a **Display name**, such as `Sales CRM`. The Console suggests a **Database ID** from it, such as `db_sales_crm`. You can change it. Click **Continue**.
   </Step>
   <Step title="Schema">
-    Define your tables and columns. A new database starts with one table, `items` (**Items**), with the columns `id` (the primary key, a UUID that fills itself in), `title` (text, required), `updated_at` and `updated_by`. Each table has an **On duplicate** setting (**Fail on duplicate** by default). The column grid has the headers **Name**, **Type**, **Dims**, **PK**, **Req**, **Unq**, **Auto** and **Foreign key**: primary key, required, unique, auto-filled and a reference to another table. Primary key columns lock their name and type. Use **Visual editor** and click **Add table** and **Add column**. For many tables, switch to **Import JSON**. There you can paste a schema and click **Apply JSON**, click **Load example**, or click **Upload file**. Click **Continue**.
+    Define your tables and columns. A new database starts with one table, `items` (**Items**), with the columns `id` (the primary key, a UUID that fills itself in), `title` (text, required), `updated_at` and `updated_by`. Each table has an **On duplicate** setting (**Fail on duplicate** by default). The column grid has the headers **Name**, **Type**, **List**, **Dims / max**, **PK**, **Req**, **Unq**, **Auto** and **Foreign key**: primary key, required, unique, auto-filled and a reference to another table. Primary key columns lock their name and type. Use **Visual editor** and click **Add table** and **Add column**. For many tables, switch to **Import JSON**. There you can paste a schema and click **Apply JSON**, click **Load example**, or click **Upload file**. Click **Continue**.
+
+    Tick **List** to make a column hold several values of its type, such as tags or sizes. Any type except vector can be a list. For a list column, **Dims / max** is the most items it may hold. Leave it empty for no limit. A list column cannot be a primary key, unique, auto-filled or a reference to another table, so those boxes are greyed out. In **Import JSON**, add `"array": true` to a column, and `"max_items"` if you want a limit, for example `{ "name": "tags", "type": "short_text", "array": true }`. The example schema shows one.
   </Step>
   <Step title="Review">
     Check the tables. Click **Create database**.
@@ -108,7 +110,22 @@ Below the grid, you see which rows are showing, for example `1–25 of 120`. Cho
 
 #### Filters
 
-Click **Filter**, then **Add condition**. Pick a column, an operator (**equals**, **not equals**, **contains**, `>`, `<`, **is null**, **is not null**), and a value. Conditions in one group must all match (**Match group (AND)**). Click **Add OR group** to add another group. A row matches if it fits any group. Active filters, searches and similarity searches appear as chips under the toolbar. Click the **×** on a chip to remove it.
+Click **Filter**, then **Add condition**. Pick a column, an operator (**equals**, **not equals**, **contains**, `>`, `<`, **is null**, **is not null**), and a value. On a [list column](#list-columns) the operators are **has all of**, **has any of**, **at least N items**, **at most N items**, **is null** and **is not null**. For **has all of** and **has any of**, type the values separated by commas, such as `summer, linen`. Conditions in one group must all match (**Match group (AND)**). Click **Add OR group** to add another group. A row matches if it fits any group. Active filters, searches and similarity searches appear as chips under the toolbar. Click the **×** on a chip to remove it. The search box does not search list columns. Use a filter instead.
+
+#### List columns
+
+A list column holds several values of one type, such as tags or sizes. In the grid, each item shows as a chip. An empty list shows `[]`.
+
+To change a list, double-click its cell, or click it and press Enter. This opens **Edit list**.
+
+- Type an item and press Enter to add it. Commas stay inside the item.
+- Paste a JSON array, such as `["a", "b"]`, to add several items at once.
+- Click the **×** on a chip, or press Backspace in the empty box, to remove an item.
+- Click **Save**.
+
+If the column has a maximum, a counter shows how many items you use out of it. Items must fit the column's type. For example, a whole-number list refuses `1.5` and shows a message.
+
+In **+ New row**, type a list as values separated by commas, such as `red, blue`, or as a JSON array. In **Insert row**, list columns use the same list editor. CSV export writes a list as a JSON array. CSV import reads a JSON array or comma-separated values.
 
 #### Edit rows
 
@@ -188,6 +205,10 @@ A chip such as `similarity: embedding (L2 distance)` shows above the grid. Click
 The **Schema** tab shows the selected table's columns. You can change a column's type, whether it can be empty, its default, whether it is unique, and its references to other tables, or rename it. Primary key columns are fixed after the table is created.
 
 Under **Add column**, enter a **Name** and a **Type**, tick **Required** if the column must always have a value, and click **Add**. Column types are `string`, `short_text`, `email`, `integer`, `number`, `boolean`, `date`, `datetime`, `uuid`, `json` and `vector`. A vector column also needs its **Dimensions**, a whole number from 1 to 16000. The tab also has **Rename table** and **Relationships**.
+
+To add a [list column](#list-columns), tick **List** under **Add column**. It is not available for vector. Fill **Max items** if you want to limit how many items it holds. On the grid, a list column shows a **list** badge and a **Max** box next to its type. Change **Max** and click away to save it. Leave it empty for no limit. Unique and references are not available for lists.
+
+You cannot change a list column to a single-value column, or a single-value column to a list. Add a new column instead.
 
 Schema changes apply as soon as you make them. You see "Schema updated". Dropping a column asks you to confirm and cannot be undone.
 
