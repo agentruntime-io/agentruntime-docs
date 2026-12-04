@@ -1,0 +1,626 @@
+---
+title: Next.js store with databases and files
+description: Build a store app and an admin app in Next.js. Products live in a Tenant Data database and their photos live in AgentRuntime Files, through the REST API.
+---
+
+In this guide you build an **online store** in two separate Next.js apps. The **store** shows products with photos. The **admin** creates products, uploads photos, changes them, and deletes them.
+
+Both apps keep their data in your AgentRuntime workspace. Products are rows in a **Tenant Data database**. Photos are files in **Files**. A product row holds the ids of its photos, and AgentRuntime turns those ids into links when you read the row. You use the REST API only. You install no extra libraries.
+
+It is for developers, and for AI coding agents working for them, who want a store without running their own database or file storage. It assumes you know the Next.js App Router.
+
+**Outcome:** an admin app where you add a product with photos, and a store app that lists it with its photos a few minutes later.
+
+<Note>
+  Showing products to the public through AgentRuntime's own App embed is not built yet. In this guide the store's own server reads the data with its key, and your visitors never see the key.
+</Note>
+
+## Before you start
+
+You need a workspace and two API keys, one for each app. Create each key in the [Console](https://console.agentruntime.io) under **Settings**, then **API keys**, then **Create API key**. See [API authentication](/api/authentication#create-a-token) for the full steps.
+
+A key can never do more than the person who creates it. Create both keys as a workspace owner or admin.
+
+| Key | Scopes to tick | What it is for |
+|-----|----------------|----------------|
+| Store key | `mcp:read` (**View connections**) | Reading product rows and their photo links |
+| Admin key | `mcp:read`, `mcp:write` (**Manage connections**), `work:read` (**Read work items**), `work:write` (**Write work items**), `profile` (**Read own profile**) | Creating and changing products, uploading photos, and finding your workspace id |
+
+Databases use the connection scopes, and Files is part of Work, so the work scopes cover uploads. `mcp:read` is enough to read rows with photo links, because AgentRuntime makes the links itself. `mcp:write` also lets a key manage connections, so keep the admin key on the admin server only.
+
+<Warning>
+  Keys belong in server code only: environment variables, Server Components, Server Actions, and Route Handlers. Never send a key to the browser, and never put one in a `NEXT_PUBLIC_*` variable. Also put your own sign-in in front of the admin app. Anyone who can call its actions can use its key.
+</Warning>
+
+Set these environment variables. Each app gets only its own key.
+
+| Variable | Store app | Admin app | Value |
+|----------|-----------|-----------|-------|
+| `AGENTRUNTIME_API_URL` | Yes | Yes | `https://api.agentruntime.io` |
+| `AGENTRUNTIME_STORE_KEY` | Yes | No | The store key, starting with `pat_` |
+| `AGENTRUNTIME_ADMIN_KEY` | No | Yes | The admin key, starting with `pat_` |
+| `AGENTRUNTIME_TENANT_ID` | Yes | Yes | Your workspace id, from the next step |
+
+## Build it
+
+<Steps>
+  <Step title="Find your workspace id">
+    Every Tenant Data path contains your workspace id, called `tenant_id` in the API. Ask for it once with the admin key. This is why the admin key needs the `profile` scope.
+
+    ```bash
+    curl https://api.agentruntime.io/v1/me \
+      -H "Authorization: Bearer $AGENTRUNTIME_ADMIN_KEY"
+    ```
+
+    The answer is JSON. Copy the `tenant_id` value into `AGENTRUNTIME_TENANT_ID` for both apps.
+  </Step>
+  <Step title="Create the database">
+    Create the database once, from the admin side or from a setup script. This request makes a database called `shop` with one table, `products`.
+
+    ```bash
+    curl -X POST "https://api.agentruntime.io/v1/tenant-data/tenants/$AGENTRUNTIME_TENANT_ID/databases" \
+      -H "Authorization: Bearer $AGENTRUNTIME_ADMIN_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "database_id": "shop",
+        "database_name": "Shop",
+        "schema": { "tables": [ { "name": "products", "display_name": "Products", "columns": [
+          { "name": "id", "type": "uuid", "primary_key": true, "auto_generate": true },
+          { "name": "slug", "type": "short_text", "required": true, "unique": true },
+          { "name": "title", "type": "short_text", "required": true },
+          { "name": "description", "type": "string" },
+          { "name": "price", "type": "number", "required": true },
+          { "name": "tags", "type": "short_text", "array": true },
+          { "name": "cover", "type": "file", "accept": "image/*" },
+          { "name": "photos", "type": "file", "array": true, "accept": "image/*", "max_items": 10 },
+          { "name": "published", "type": "boolean" }
+        ] } ] }
+      }'
+    ```
+
+    **What you should see:** the answer is `201`. The new database also appears under **Databases** in the Console.
+
+    Two columns hold images. They have the type `file`:
+
+    - `cover` holds one file.
+    - `photos` holds a list of files, because of `"array": true`. `max_items` limits it to 10 photos.
+
+    `"accept": "image/*"` means the column only takes images. AgentRuntime refuses any other file type for it.
+
+    ### Column rules
+
+    - Table and column names are lowercase snake_case.
+    - Column types are `string`, `short_text`, `email`, `integer`, `number`, `boolean`, `date`, `datetime`, `uuid`, `json`, `vector`, and `file`.
+    - `array: true` makes a column a list of its type. A list column cannot be `vector`, a primary key, unique, or a reference to another table.
+    - `max_items` limits a list and needs `array: true`.
+    - `accept` works only on `file` columns. It lists MIME types separated by commas, and wildcards such as `image/*` work. An empty value accepts any file. `*/*` is refused.
+    - A `file` column cannot be a primary key, unique, auto-generated, a reference to another table, or have a default.
+    - A column cannot later change between a list and a single value, or change to or from `file`. Add a new column instead.
+
+    To add a column later, call the schema migration endpoint. This example adds a second list of images:
+
+    ```bash
+    curl -X POST "https://api.agentruntime.io/v1/tenant-data/tenants/$AGENTRUNTIME_TENANT_ID/databases/shop/schema/migrate" \
+      -H "Authorization: Bearer $AGENTRUNTIME_ADMIN_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{"operations":[{"op":"add_column","table":"products","column":{"name":"gallery","type":"file","array":true,"accept":"image/*"}}]}'
+    ```
+  </Step>
+  <Step title="Add a small server-only helper">
+    Put this file in both apps as `lib/agentruntime.ts`. It adds the key, sends the request, and throws an error that carries the HTTP status and the `message` from the JSON answer. Only import it from server code.
+
+    ```ts
+    // lib/agentruntime.ts
+    const API = process.env.AGENTRUNTIME_API_URL ?? "https://api.agentruntime.io";
+    const TENANT = process.env.AGENTRUNTIME_TENANT_ID!;
+
+    export class AgentRuntimeError extends Error {
+      constructor(
+        public status: number,
+        public code: string | undefined,
+        message: string,
+      ) {
+        super(`AgentRuntime ${status}${code ? ` ${code}` : ""}: ${message}`);
+      }
+    }
+
+    export const rowsPath = `/v1/tenant-data/tenants/${TENANT}/databases/shop/tables/products/rows`;
+
+    // Calls the API with a key and returns the parsed JSON answer.
+    export async function arFetch<T>(
+      key: string,
+      path: string,
+      init: RequestInit & { next?: { revalidate?: number } } = {},
+    ): Promise<T> {
+      const res = await fetch(`${API}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${key}`,
+          ...(init.body ? { "Content-Type": "application/json" } : {}),
+          ...init.headers,
+        },
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : {};
+      if (!res.ok) {
+        throw new AgentRuntimeError(
+          res.status,
+          data.error,
+          data.message ?? res.statusText,
+        );
+      }
+      return data as T;
+    }
+
+    // Sends a JSON body with a method such as POST, PATCH or DELETE.
+    export function arSend<T>(key: string, method: string, path: string, body: unknown) {
+      return arFetch<T>(key, path, {
+        method,
+        body: JSON.stringify(body),
+        cache: "no-store",
+      });
+    }
+    ```
+  </Step>
+</Steps>
+
+## Build the admin app
+
+The admin app is its own Next.js app. It uses `AGENTRUNTIME_ADMIN_KEY`.
+
+### Upload an image
+
+An upload takes three calls:
+
+1. **Presign.** Ask for an upload address for the file.
+2. **PUT.** Send the bytes to that address.
+3. **Confirm.** Tell AgentRuntime the upload is done. It answers with the file record.
+
+Make the `PUT` from your server, not from the browser. The key then stays private and you need no CORS setup.
+
+**Presign** answers with `fileId`, `storageKey`, `uploadUrl`, `uploadMode`, `headers`, `expiresAt`, and `maxBytes`. For files up to 16 MiB, `uploadMode` is `presigned_put`, which is a single upload. Larger files get `presigned_multipart`, which sends the file in parts. This guide does not cover parts, so keep product images under 16 MiB. The most any file can be is `maxBytes`, which is 100 MiB.
+
+**Confirm** answers with the file record. The `fileId`, a UUID, is what you store in the product row.
+
+```ts
+// lib/upload.ts (admin app)
+import { arSend } from "./agentruntime";
+
+const ADMIN_KEY = process.env.AGENTRUNTIME_ADMIN_KEY!;
+const MAX_IMAGE_BYTES = 16 * 1024 * 1024; // keep to one presigned PUT
+
+type Presign = {
+  fileId: string;
+  storageKey: string;
+  uploadUrl: string;
+  uploadMode: "presigned_put" | "presigned_multipart";
+  headers: Record<string, string>;
+  expiresAt: string;
+  maxBytes: number;
+};
+
+// Uploads one image to AgentRuntime Files and returns its file id.
+export async function uploadImage(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error(`${file.name} is not an image`);
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error(`${file.name} is larger than 16 MiB`);
+  }
+
+  // 1. Presign
+  const presign = await arSend<Presign>(ADMIN_KEY, "POST", "/v1/work/files/presign", {
+    filename: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+  });
+  if (presign.uploadMode !== "presigned_put") {
+    throw new Error("This image needs a multipart upload, which this guide does not cover");
+  }
+
+  // 2. PUT the bytes with exactly the headers that came back.
+  //    Do not add your API key here.
+  const put = await fetch(presign.uploadUrl, {
+    method: "PUT",
+    headers: presign.headers,
+    body: await file.arrayBuffer(),
+  });
+  if (!put.ok) throw new Error(`Upload failed with status ${put.status}`);
+
+  // 3. Confirm
+  await arSend(ADMIN_KEY, "POST", "/v1/work/files/confirm", {
+    fileId: presign.fileId,
+    storageKey: presign.storageKey,
+    filename: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+  });
+
+  return presign.fileId;
+}
+```
+
+You can add `"metadata": { ... }` to the confirm call. It is an optional JSON object.
+
+### Create a product
+
+A Server Action reads the form, uploads each image, and inserts one row. The row holds the file ids.
+
+```ts
+// app/actions.ts (admin app)
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { arSend, rowsPath } from "@/lib/agentruntime";
+import { uploadImage } from "@/lib/upload";
+
+const ADMIN_KEY = process.env.AGENTRUNTIME_ADMIN_KEY!;
+
+export async function createProduct(formData: FormData) {
+  const coverFile = formData.get("cover");
+  const photoFiles = formData
+    .getAll("photos")
+    .filter((f): f is File => f instanceof File && f.size > 0);
+
+  const cover =
+    coverFile instanceof File && coverFile.size > 0
+      ? await uploadImage(coverFile)
+      : null;
+  const photos = await Promise.all(photoFiles.map(uploadImage));
+
+  await arSend(ADMIN_KEY, "POST", rowsPath, {
+    row: {
+      slug: String(formData.get("slug")),
+      title: String(formData.get("title")),
+      description: String(formData.get("description") ?? ""),
+      price: Number(formData.get("price")),
+      tags: String(formData.get("tags") ?? "")
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+      cover,
+      photos,
+      published: formData.get("published") === "on",
+    },
+  });
+
+  revalidatePath("/");
+}
+```
+
+Use this form to call it.
+
+```tsx
+// app/new/page.tsx (admin app)
+import { createProduct } from "../actions";
+
+export default function NewProduct() {
+  return (
+    <form action={createProduct}>
+      <input name="title" placeholder="Title" required />
+      <input name="slug" placeholder="slug-like-this" required />
+      <textarea name="description" placeholder="Description" />
+      <input name="price" type="number" step="0.01" placeholder="Price" required />
+      <input name="tags" placeholder="linen, summer" />
+      <label>Cover <input name="cover" type="file" accept="image/*" /></label>
+      <label>Photos <input name="photos" type="file" accept="image/*" multiple /></label>
+      <label><input name="published" type="checkbox" /> Published</label>
+      <button type="submit">Create product</button>
+    </form>
+  );
+}
+```
+
+The raw request behind the action is this. You can insert up to 100 rows at once with `{"rows": [...]}`.
+
+```bash
+curl -X POST "https://api.agentruntime.io/v1/tenant-data/tenants/$AGENTRUNTIME_TENANT_ID/databases/shop/tables/products/rows" \
+  -H "Authorization: Bearer $AGENTRUNTIME_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"row": {"slug":"linen-shirt","title":"Linen shirt","price":39,"tags":["linen","summer"],"cover":"FILE_ID","photos":["FILE_ID_1","FILE_ID_2"],"published":true}}'
+```
+
+**What you should see:** the answer is `201` with the inserted `rows`.
+
+`revalidatePath("/")` refreshes the admin app's own pages. The store is a separate app: it shows the change on its next refresh, within 600 seconds (see [Caching and links](#caching-and-links)). To show changes sooner, add an on-demand revalidation Route Handler to the store, protected by a secret, and call it from the admin after each change.
+
+AgentRuntime checks every file id. If an id is not a file in this workspace, or the file's type does not match the column's `accept`, the insert fails with `400` and `invalid_file`. For example: `column "photos": not a file in this workspace` followed by the ids. Other bad values fail with `400` and `validation_error`.
+
+### Change photos
+
+Update a product with `PATCH`. You name the row by its primary key and give the new values under `set`.
+
+```ts
+// app/actions.ts (admin app, continued)
+export async function setPhotos(productId: string, photoIds: string[]) {
+  await arSend(ADMIN_KEY, "PATCH", rowsPath, {
+    by_primary_key: { id: productId },
+    set: { photos: photoIds },
+  });
+  revalidatePath("/");
+}
+
+export async function setCover(productId: string, fileId: string) {
+  await arSend(ADMIN_KEY, "PATCH", rowsPath, {
+    by_primary_key: { id: productId },
+    set: { cover: fileId },
+  });
+  revalidatePath("/");
+}
+```
+
+The `photos` list you send replaces the old list. That gives you all the common changes:
+
+| To… | Send |
+|-----|------|
+| Add a photo | The kept ids plus the new id, from `uploadImage` |
+| Remove a photo | The list without that id |
+| Reorder photos | The same ids in the new order. Nothing is deleted. |
+| Replace the cover | `cover` set to the new id. The old cover file is deleted. |
+
+When an update removes a file from a file column, AgentRuntime **deletes that file from Files for you**. The answer then includes the counts `files_deleted` and `files_delete_failed`. To keep the removed files, add `"keep_files": true` next to `set`.
+
+A successful update answers with `updated_count`, for example `1`.
+
+### Delete a product
+
+```ts
+// app/actions.ts (admin app, continued)
+export async function deleteProduct(productId: string) {
+  await arSend(ADMIN_KEY, "DELETE", rowsPath, {
+    by_primary_key: { id: productId },
+  });
+  revalidatePath("/");
+}
+```
+
+The answer looks like `{"deleted_count":1,"files_deleted":3,"files_delete_failed":0}`. The product's files are deleted with it. Add `"keep_files": true` to keep them. A file that another row of the same database still uses is never deleted.
+
+## Build the store app
+
+The store is its own Next.js app. It uses `AGENTRUNTIME_STORE_KEY`, which can only read.
+
+### Read products with photo links
+
+List rows with `expand=files`. Every file id in a file column then comes back as an object with a `url` you can put in an image tag. A list stays a list, and an empty value stays `null`.
+
+```ts
+// lib/products.ts (store app)
+import { arFetch, rowsPath } from "./agentruntime";
+
+const STORE_KEY = process.env.AGENTRUNTIME_STORE_KEY!;
+
+export type FileRef =
+  | {
+      file_id: string;
+      filename: string;
+      mime_type: string;
+      size_bytes: number;
+      url: string;
+      expires_at: string;
+    }
+  | { file_id: string; missing: true };
+
+export type Product = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  price: number;
+  tags: string[] | null;
+  cover: FileRef | string | null;
+  photos: (FileRef | string)[] | null;
+  published: boolean | null;
+};
+
+type ListAnswer = {
+  rows: Product[];
+  count: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  file_columns: string[];
+  file_links_unavailable?: boolean;
+};
+
+// Returns the link of a file, or null when there is nothing to show.
+export function imageUrl(file: FileRef | string | null | undefined): string | null {
+  if (!file || typeof file === "string") return null; // a bare id has no link
+  return "url" in file ? file.url : null; // missing: true has no link
+}
+
+export function listProducts(offset = 0, limit = 24) {
+  const where = {
+    and: [{ column: "published", op: "eq", value: true }],
+  };
+  const query = new URLSearchParams({
+    expand: "files",
+    limit: String(limit),
+    offset: String(offset),
+    order_by: "title:asc",
+    where: JSON.stringify(where),
+  });
+  return arFetch<ListAnswer>(STORE_KEY, `${rowsPath}?${query}`, {
+    next: { revalidate: 600 },
+  });
+}
+
+export async function getProduct(slug: string) {
+  const where = {
+    and: [
+      { column: "slug", op: "eq", value: slug },
+      { column: "published", op: "eq", value: true },
+    ],
+  };
+  const query = new URLSearchParams({
+    expand: "files",
+    limit: "1",
+    where: JSON.stringify(where),
+  });
+  const answer = await arFetch<ListAnswer>(STORE_KEY, `${rowsPath}?${query}`, {
+    next: { revalidate: 600 },
+  });
+  return answer.rows[0] ?? null;
+}
+```
+
+`URLSearchParams` URL-encodes the `where` JSON for you. If you build the URL by hand, encode it with `encodeURIComponent`.
+
+Here is what the list answer looks like:
+
+```json
+{
+  "rows": [ { "slug": "linen-shirt", "title": "Linen shirt", "cover": { "file_id": "…", "url": "https://…", "expires_at": "…" } } ],
+  "count": 1,
+  "limit": 24,
+  "offset": 0,
+  "has_more": false,
+  "file_columns": ["cover", "photos"]
+}
+```
+
+Things to handle in the answer:
+
+- A file id whose file is gone comes back as `{"file_id": "…", "missing": true}`. Show a placeholder.
+- If AgentRuntime cannot make links at that moment, the answer keeps the plain ids and adds `"file_links_unavailable": true`. Show a placeholder here too. The helper above returns `null` for both cases.
+
+### Query options
+
+| Option | How it works |
+|--------|--------------|
+| `limit` and `offset` | Paging. Use `has_more` in the answer to know whether another page exists. |
+| `order_by` | `column:asc` or `column:desc`. Separate several with commas, such as `published:desc,title:asc`. |
+| `where` | A URL-encoded JSON filter. It has `and`, `or`, and `and_groups`. |
+
+Filter operators are `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `like`, `is_null`, and `is_not_null`. On list columns you can also use `contains` (has all of the values), `overlaps` (has any of the values), `length_gte`, and `length_lte`. For example, this filter finds published products tagged `summer`:
+
+```json
+{ "and": [
+  { "column": "published", "op": "eq", "value": true },
+  { "column": "tags", "op": "contains", "value": ["summer"] }
+] }
+```
+
+### Show the product list
+
+The list is a Server Component. It reads the page number from the address and uses `has_more` for the **Next** link.
+
+```tsx
+// app/page.tsx (store app)
+import Link from "next/link";
+import { imageUrl, listProducts } from "@/lib/products";
+
+export const revalidate = 600;
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const page = Math.max(1, Number((await searchParams).page ?? 1));
+  const limit = 24;
+  const { rows, has_more } = await listProducts((page - 1) * limit, limit);
+
+  return (
+    <main>
+      <ul>
+        {rows.map((p) => {
+          const src = imageUrl(p.cover);
+          return (
+            <li key={p.id}>
+              <Link href={`/products/${p.slug}`}>
+                {src ? (
+                  <img src={src} alt={p.title} width={320} height={320} />
+                ) : (
+                  <div className="placeholder" />
+                )}
+                <h2>{p.title}</h2>
+                <p>{p.price}</p>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {page > 1 && <Link href={`/?page=${page - 1}`}>Previous</Link>}
+      {has_more && <Link href={`/?page=${page + 1}`}>Next</Link>}
+    </main>
+  );
+}
+```
+
+### Show one product
+
+Look the product up by its `slug`.
+
+```tsx
+// app/products/[slug]/page.tsx (store app)
+import { notFound } from "next/navigation";
+import { getProduct, imageUrl } from "@/lib/products";
+
+export const revalidate = 600;
+
+export default async function ProductPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const product = await getProduct((await params).slug);
+  if (!product) notFound();
+
+  const cover = imageUrl(product.cover);
+  const photos = (product.photos ?? [])
+    .map(imageUrl)
+    .filter((u): u is string => Boolean(u));
+
+  return (
+    <main>
+      <h1>{product.title}</h1>
+      {cover && <img src={cover} alt={product.title} />}
+      <p>{product.description}</p>
+      <p>{product.price}</p>
+      {photos.map((src) => (
+        <img key={src} src={src} alt={product.title} />
+      ))}
+    </main>
+  );
+}
+```
+
+The examples use a plain `img` tag. To use `next/image` instead, add the storage host to `images.remotePatterns` in `next.config.ts`. Check the host in the `url` of a real link, and use that host, not a guess.
+
+### Caching and links
+
+A photo link works for up to 30 minutes. Inside a 15-minute window, every request gets the same URL for the same file, so browsers and the Next.js image cache can reuse it.
+
+This sets one rule for your pages: **never cache a page with links for longer than 600 seconds.** Render the page dynamically, or use `revalidate` of 600 or less, as the examples do. If a page is cached longer, its links stop working while the page is still being served.
+
+## Errors and limits
+
+| What you see | What it means | What to do |
+|--------------|---------------|------------|
+| `401` or `403` | The key is missing, wrong, or lacks a scope | Check the key and its scopes in **Settings**, **API keys** |
+| `400` with `invalid_file` | A file id is not a file in this workspace, or its type does not match `accept` | Upload the file again and use the new id |
+| `400` with `validation_error` | A value does not match the column | Read `message` and fix the value |
+| `503` with `file_check_unavailable` | The file check is briefly unavailable | Retry the request |
+| `file_links_unavailable` in a list answer | Photo links could not be made right then | Show a placeholder |
+
+| Limit | Value |
+|-------|-------|
+| Rows in one insert | 100 |
+| Photos per product | 10, set by `max_items` in this schema |
+| Image size in this guide | 16 MiB, one upload. Files up to 100 MiB are possible with multipart uploads, which this guide does not cover. |
+| Photo link life | 30 minutes |
+| Page cache for pages with links | 600 seconds at most |
+
+## For AI agents
+
+If an AI coding agent builds this for you and has the AgentRuntime MCP server connected, it can do the setup with tools instead of curl. `tenantdata_databases_create` and `tenantdata_schema_migrate` create and change the database. `files_presign`, `files_confirm`, and `files_upload_content` upload files. See [Platform MCP](/api/platform-mcp) and [Platform MCP authoring skills](/api/platform-mcp-authoring-skills).
+
+The Next.js apps themselves still call the REST API with their keys, as shown above.
+
+## Related
+
+- [API authentication](/api/authentication): create and scope API keys
+- [Databases, Storage and Work](/platform/databases-and-storage): the Console pages for databases and files
+- [Platform MCP](/api/platform-mcp): the tools an AI agent can use
+- [Troubleshooting](/platform/troubleshooting)

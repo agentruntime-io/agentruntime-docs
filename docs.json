@@ -152,6 +152,7 @@
         "expanded": true,
         "pages": [
           "guides/overview",
+          "guides/nextjs-store-with-databases-and-files",
           "guides/form-webhook-postgres-resend-digest",
           "guides/shopify-order-whatsapp",
           "guides/whatsapp-customer-chat",
