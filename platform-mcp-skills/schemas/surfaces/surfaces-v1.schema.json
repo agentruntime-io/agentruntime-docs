@@ -98,6 +98,10 @@
         "params": {
           "type": "object",
           "additionalProperties": true
+        },
+        "column": {
+          "type": "string",
+          "description": "Fill ONE value from this column of the first row the query returns (e.g. Image.file, FilePreview.file or Gallery.files from a file column; filter the query so the first row is the right one). Without column the bind is the list of rows."
         }
       },
       "additionalProperties": false

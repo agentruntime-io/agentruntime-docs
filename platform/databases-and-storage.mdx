@@ -39,6 +39,8 @@ If you cannot create databases, the **Create database** button is greyed out. Se
     Define your tables and columns. A new database starts with one table, `items` (**Items**), with the columns `id` (the primary key, a UUID that fills itself in), `title` (text, required), `updated_at` and `updated_by`. Each table has an **On duplicate** setting (**Fail on duplicate** by default). The column grid has the headers **Name**, **Type**, **List**, **Dims / max**, **PK**, **Req**, **Unq**, **Auto** and **Foreign key**: primary key, required, unique, auto-filled and a reference to another table. Primary key columns lock their name and type. Use **Visual editor** and click **Add table** and **Add column**. For many tables, switch to **Import JSON**. There you can paste a schema and click **Apply JSON**, click **Load example**, or click **Upload file**. Click **Continue**.
 
     Tick **List** to make a column hold several values of its type, such as tags or sizes. Any type except vector can be a list. For a list column, **Dims / max** is the most items it may hold. Leave it empty for no limit. A list column cannot be a primary key, unique, auto-filled or a reference to another table, so those boxes are greyed out. In **Import JSON**, add `"array": true` to a column, and `"max_items"` if you want a limit, for example `{ "name": "tags", "type": "short_text", "array": true }`. The example schema shows one.
+
+    Choose the type **File** for a column that points to files kept in Files, such as a product's cover photo. Next to the type, choose what it accepts: **Images only**, **Any file**, or **Custom** (MIME types separated by commas, such as `image/png, application/pdf`). Tick **List** for several files, such as a photo gallery, and set **Dims / max** to limit how many. A file column cannot be a primary key, unique, auto-filled, a reference or have a default, and a column cannot change to or from **File** later. In **Import JSON**: `{ "name": "photos", "type": "file", "array": true, "accept": "image/*" }`.
   </Step>
   <Step title="Review">
     Check the tables. Click **Create database**.
@@ -182,6 +184,23 @@ Exports include every column, including hidden ones, with a header row.
 
 To import, the first row is read as the header only if every name in it matches a column of the table. If not, the file is read in the table's column order and the first row counts as data. Empty cells and empty rows are skipped. You should see "Imported N rows". If the file has no usable rows, you see "No rows found in CSV".
 
+#### File columns
+
+A file column shows its files in the grid: a small thumbnail for an image, the name and size for any other file, and **missing file** when the file no longer exists. Click a file to open it in a new tab. Copy, **Expand** and CSV exports give the file ids, not links.
+
+<Steps>
+  <Step title="Add or change files">
+    Double-click a file cell, or hover over it and click the pencil, to open **Edit files**. Remove a file with **×**, change the order with the arrows, or add files with **Choose files** or by dropping them on the box. Only files the column accepts are uploaded, and a list stops at its limit. Click **Save**.
+  </Step>
+  <Step title="Decide about removed files">
+    Removed files are deleted from Files, unless another cell still uses them. Tick **Keep the files** to keep them. If you click **Cancel**, the files you uploaded in the dialog are deleted again.
+  </Step>
+</Steps>
+
+To add a row with files, use **Insert row**: file columns there have the same uploader. The quick **+ New row** line leaves file columns empty.
+
+Deleting a row that holds files asks first. The dialog says how many files go with the row and that a file another row still uses is kept. Tick **Keep the files** to delete only the row. When files were deleted, you see a message such as "Row deleted. 2 files deleted from Files".
+
 #### Vector similarity search
 
 If a table has a **vector** column, **Similarity** appears. It orders rows by how close they are to a vector you give.
@@ -226,6 +245,10 @@ The **SQL** tab runs SQL against the selected database. It starts with a query f
 </Steps>
 
 If the query fails, the tab shows **Query failed** with the reason.
+
+<Note>
+SQL you run in the **SQL** tab skips the rules for file columns: ids aren't checked, and files you remove or overwrite stay in Files. Change file columns in the **Data** tab or through the API. The tab shows this note when the database has a file column.
+</Note>
 
 ### The Data API tab
 

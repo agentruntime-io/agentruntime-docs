@@ -102,6 +102,27 @@ Reference: the approve/reject `workflow.operation` button shape is in [schema-ca
 
 4. View `workflows[]` may use `role: "data"` when browse-only.
 
+### One value from a query (`column`)
+
+A `database.query` bind resolves to the **list of rows**. Add `column` to fill ONE value instead: the value of that column in the **first row** the query returns (nothing when there are no rows). Use it for file props, which take file ids:
+
+```json
+"props": {
+  "file": {
+    "bind": {
+      "source": "database.query",
+      "query_id": "product_by_id",
+      "params": { "id": "P-1001" },
+      "column": "cover"
+    }
+  }
+}
+```
+
+- `Image.file` and `FilePreview.file` take a single `file` column (a list column gives its first file); `Gallery.files` takes a list `file` column (a single one gives a gallery of one).
+- The render turns the ids into file objects with short-lived signed links; don't build file URLs yourself.
+- Filter the query so the first row is the one you mean (for example by id); `column` never picks another row.
+
 ## Compile status (`bind_compile`)
 
 Every `surfaces_apps_put_view` runs compile and stores `bind_compile` on the view row.
