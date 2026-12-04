@@ -36,7 +36,8 @@
         "datetime",
         "uuid",
         "json",
-        "vector"
+        "vector",
+        "file"
       ]
     },
     "ColumnReference": {
@@ -68,6 +69,10 @@
           "type": "integer",
           "minimum": 1,
           "description": "Most items a list column may hold. Requires array: true."
+        },
+        "accept": {
+          "type": "string",
+          "description": "Only for type file: allowed MIME types, comma-separated, with * wildcards (e.g. \"image/*\" or \"image/png,application/pdf\"). Empty means any file."
         },
         "required": { "type": "boolean" },
         "primary_key": { "type": "boolean" },
