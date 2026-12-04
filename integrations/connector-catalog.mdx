@@ -34,6 +34,7 @@ Most production workflows combine a few connectors with LLM and human steps. Sta
 | **Schedule → query → summarize → email** | External cron → SQL report → LLM narrative → Gmail/Resend | [Postgres weekly report](/guides/scheduled-postgres-gmail-report) |
 | **Webhook → CRM + log** | Lead form → CRM contact + parallel audit row (Notion/Sheets) | [Lead sync](/guides/lead-sync-activecampaign-notion) |
 | **Approve then send** | Draft → a **Human** step → outbound MCP (any channel) | [Workflow patterns](/workflows/patterns#approve-then-send) |
+| **App data + images over REST** | Your app → REST API → database rows with file columns → photo links on read | [Next.js store](/guides/nextjs-store-with-databases-and-files) |
 
 ```mermaid
 flowchart TB
