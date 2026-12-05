@@ -1,0 +1,109 @@
+---
+title: Show an app on your website
+description: Put an app screen on your own website so visitors who are not signed in can see it, for example a product page with photos. Visitors can only view.
+---
+
+You can put a screen from one of your [apps](/platform/apps) on your own website. Visitors don't sign in. They see the screen and the data you open to them, for example a product's name, price and photos. They can't change anything or start workflows.
+
+**Who this is for:** app builders who want to show data from a [database](/platform/databases-and-storage) on a public website, and the developer who adds it to the site.
+
+**What you will do on this page:** open screens and data to visitors, share the app, create a publishable key for your site, and add the app to a web page.
+
+<Note>
+Visitors can only **view**. Buttons, forms and anything that starts a workflow don't work for visitors. Viewing uses no credits.
+</Note>
+
+## How it works
+
+| Piece | What it does |
+|------|--------------|
+| **Rules** | You choose which screens visitors can open, and which data and columns they can see. Nothing is open until you open it. |
+| **Shared version** | Visitors always see the version you last **shared**, never your draft. |
+| **Publishable key** | A key for your web page. It works only for this app, only from the sites you list, and can only view. It is safe to put in your page's code. |
+| **Embedding switch** | Turns visitor access for the app on or off. When it is off, visitors see nothing, even with a key. |
+| **Speed limits** | How many views per minute one visitor and the whole app may make. Over a limit, visitors are asked to wait. |
+
+Photos and files in [file columns](/platform/databases-and-storage#file-columns) reach visitors as short-lived signed links. Your files stay private.
+
+## Open screens and data to visitors
+
+<Steps>
+  <Step title="Open the screen">
+    In App Studio, click the screen in the **Screens** list. In the panel on the right, turn on **Visitors can open this screen**.
+  </Step>
+  <Step title="Open the data">
+    Click **Data**, pick the table or query the screen shows, and turn on **Visitors can read this**. Under **Columns visitors can see**, tick only the columns the page needs. A column that isn't ticked never leaves AgentRuntime. Set how many rows visitors may get (50 unless you change it, at most 500).
+  </Step>
+  <Step title="Let the page choose the row (optional)">
+    A product page needs to show one product. Write the data as SQL with a parameter, such as `WHERE sku = :sku`, and tick **From the page (visitor input)** next to the parameter. The web page then sends the value, for example the product's SKU. Set the longest value a visitor may send. Parameters without the tick always use their default.
+  </Step>
+  <Step title="Share">
+    Click **Share**. Visitors see only the shared version, so share again after you change the rules.
+  </Step>
+</Steps>
+
+## Create a publishable key
+
+<Steps>
+  <Step title="Open the Embed settings">
+    In App Studio, click **Settings** and open the **Embed** tab.
+  </Step>
+  <Step title="Turn embedding on">
+    Turn on the switch. It says **Embedding is on**.
+  </Step>
+  <Step title="Create the key">
+    Click **Create key**. Under **Allowed sites**, list the websites that may show the app, one per line, for example `https://shop.example`. Use `https` addresses without a path. `http://localhost` is fine for testing. You can list up to 10.
+  </Step>
+  <Step title="Copy the key">
+    The key starts with `ar_pk_`. Copy it now: you won't see it again. If you lose it, create a new one and revoke the old one.
+  </Step>
+</Steps>
+
+**What visitors can see** on the same tab lists every screen and every piece of data you opened, with the columns visitors get. Use it to check nothing is open by mistake.
+
+## Add the app to your web page
+
+The Embed tab shows the code under **Code to embed the app**. In a React site:
+
+```bash
+npm install @agentruntime/apps-react
+```
+
+```tsx
+import { AgentRuntimeApp } from "@agentruntime/apps-react";
+
+export function ProductPhotos({ sku }: { sku: string }) {
+  return (
+    <AgentRuntimeApp
+      publishableKey="ar_pk_..."
+      appId="your-app-id"
+      view="product"
+      inputs={{ sku }}
+    />
+  );
+}
+```
+
+| Prop | What it does |
+|------|--------------|
+| `publishableKey` | Your `ar_pk_` key. |
+| `appId` | The app's id, as shown in the Embed tab's code. |
+| `view` | The screen to show. Leave it out to show the screen that opens first, if visitors can open it. |
+| `inputs` | Values for parameters marked **From the page (visitor input)**, such as `{ sku: "P-1001" }`. When they change, the screen updates. |
+
+The screen is read-only. If something is wrong, the component shows a short message instead of the screen, for example when the site isn't in **Allowed sites** or visitors made too many requests.
+
+## Turn it off or change it
+
+- **Turn off the switch** on the Embed tab to close the app to visitors at once. Within about 30 seconds visitors see nothing.
+- **Revoke key** stops one key, for example after you leaked it.
+- **Edit sites** changes the websites a key works on.
+- **Speed limits**: views per minute for one visitor (1-600, 60 unless you change it) and for the whole app (1-30,000, 3,000 unless you change it).
+
+## Good to know
+
+- **Only what you opened leaves AgentRuntime:** the opened screens, the ticked columns, at most the number of rows you set. Other screens, columns and your draft stay private.
+- **Visitors never send SQL.** They can only fill in parameters you marked **From the page (visitor input)**, and each value is checked against the parameter's type and the longest value you set.
+- **Data from workflow runs, connections and app settings** is not shown to visitors.
+- **Photo links expire** after 15 to 30 minutes. The component asks for fresh ones when it updates. Don't save the links.
+- **Anyone can read what you open.** The key is meant to be public, so treat everything you open to visitors as public.
