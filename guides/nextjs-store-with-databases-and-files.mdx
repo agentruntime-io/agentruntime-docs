@@ -360,6 +360,8 @@ The `photos` list you send replaces the old list. That gives you all the common 
 
 When an update removes a file from a file column, AgentRuntime **deletes that file from Files for you**. The answer then includes the counts `files_deleted` and `files_delete_failed`. To keep the removed files, add `"keep_files": true` next to `set`.
 
+The same goes for an insert that updates an existing row because the table's **On duplicate** setting is **Upsert** (or the request sends `"on_duplicate": "upsert"`): the files it replaces are deleted, unless the insert also sends `"keep_files": true`.
+
 A successful update answers with `updated_count`, for example `1`.
 
 ### Delete a product
