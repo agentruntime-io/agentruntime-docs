@@ -383,7 +383,16 @@
           "items": { "$ref": "#/$defs/ViewWorkflowHint" },
           "uniqueItems": true
         },
-        "root": { "$ref": "#/$defs/ComponentNode" }
+        "root": { "$ref": "#/$defs/ComponentNode" },
+        "embed": { "$ref": "#/$defs/ViewEmbedRules" }
+      },
+      "additionalProperties": false
+    },
+    "ViewEmbedRules": {
+      "type": "object",
+      "description": "Embedding rules for signed-out visitors (embed API). Without visitors: true the screen is never served to visitors. Saved with the view, so Share snapshots it.",
+      "properties": {
+        "visitors": { "type": "boolean", "description": "Visitors (embed API, publishable key) may open this screen." }
       },
       "additionalProperties": false
     },
@@ -520,8 +529,39 @@
           "type": "string",
           "enum": ["string", "integer", "number", "boolean"]
         },
-        "default": {}
+        "default": {},
+        "source": {
+          "type": "string",
+          "enum": ["fixed", "input"],
+          "default": "fixed",
+          "description": "input: an embed visitor may fill this parameter (embed render `inputs`), checked against type and max_length. fixed: always the default."
+        },
+        "max_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 200,
+          "description": "For string parameters with source input: the longest value a visitor may send."
+        }
       },
+      "additionalProperties": false
+    },
+    "QueryEmbedRules": {
+      "type": "object",
+      "description": "Embedding rules for signed-out visitors. Without visitors: true a bind to this query gives nothing to visitors. Only the expose columns leave the server, at most row_limit rows.",
+      "required": ["visitors"],
+      "properties": {
+        "visitors": { "type": "boolean" },
+        "expose": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true,
+          "description": "Columns visitors may receive (required when visitors is true; may be empty)."
+        },
+        "row_limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 50 }
+      },
+      "if": { "properties": { "visitors": { "const": true } } },
+      "then": { "required": ["visitors", "expose"] },
       "additionalProperties": false
     },
     "QueryDefinitionDocument": {
@@ -532,10 +572,16 @@
         "id": { "$ref": "#/$defs/Identifier" },
         "name": { "type": "string" },
         "sql": { "type": "string", "minLength": 1 },
+        "database_key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Tenant Data database the SQL runs against (its database_key). Omit for the workspace default."
+        },
         "params": {
           "type": "object",
           "additionalProperties": { "$ref": "#/$defs/QueryParamDef" }
-        }
+        },
+        "embed": { "$ref": "#/$defs/QueryEmbedRules" }
       },
       "additionalProperties": false
     },

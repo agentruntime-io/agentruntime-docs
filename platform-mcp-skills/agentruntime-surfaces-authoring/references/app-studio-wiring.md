@@ -123,6 +123,29 @@ A `database.query` bind resolves to the **list of rows**. Add `column` to fill O
 - The render turns the ids into file objects with short-lived signed links; don't build file URLs yourself.
 - Filter the query so the first row is the one you mean (for example by id); `column` never picks another row.
 
+## Visitor rules (`embed`): screens on the owner's website
+
+Signed-out visitors (the embed API, with the owner's publishable key) get **nothing** unless the documents open it. Visitors always get the **shared** version, so the owner must Share after changing these.
+
+- View document: `"embed": { "visitors": true }` opens the screen to visitors.
+- Query document: `"embed": { "visitors": true, "expose": ["name", "price", "cover"], "row_limit": 50 }` opens the query. Only the `expose` columns leave the server, at most `row_limit` rows (1-500, default 50). `expose` is required when `visitors` is true.
+- Query parameter: `"source": "input"` (and for strings `"max_length"`, default 200) lets the web page fill it (for example `sku` on a product page). Other parameters use the bind's literal `params`, else their default; visitors can never fill them.
+- For visitors, binds other than `static` and `database.query` (workflow outputs, `connection.read`, `tenant.config`) resolve to nothing, and `events` are removed: visitors only view.
+- Keys, allowed sites, the on/off switch and speed limits are app settings, not document fields: the owner manages them in App Studio (**Settings → Embed**).
+
+Example product query:
+
+```json
+{
+  "schema_version": "1",
+  "id": "item_by_sku",
+  "database_key": "shop",
+  "sql": "SELECT sku, name, price, cover, photos FROM items WHERE sku = :sku",
+  "params": { "sku": { "type": "string", "default": "P-1001", "source": "input", "max_length": 40 } },
+  "embed": { "visitors": true, "expose": ["name", "price", "cover", "photos"], "row_limit": 1 }
+}
+```
+
 ## Compile status (`bind_compile`)
 
 Every `surfaces_apps_put_view` runs compile and stores `bind_compile` on the view row.
