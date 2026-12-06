@@ -596,6 +596,10 @@ A photo link works for up to 30 minutes. Inside a 15-minute window, every reques
 
 This sets one rule for your pages: **never cache a page with links for longer than 600 seconds.** Render the page dynamically, or use `revalidate` of 600 or less, as the examples do. If a page is cached longer, its links stop working while the page is still being served.
 
+### Photos without your own server
+
+The store app above reads products on its server, with a key that never reaches the browser. If you would rather put a ready-made screen in the page, for example a product's photo gallery, build it in App Studio and show it with a publishable key: visitors don't sign in and can only view what you open to them. See [Show an app on your website](/platform/embed-apps).
+
 ## Errors and limits
 
 | What you see | What it means | What to do |

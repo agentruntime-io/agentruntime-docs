@@ -73,6 +73,7 @@
           "platform/user-management",
           "platform/roles-permissions",
           "platform/apps",
+          "platform/embed-apps",
           "platform/databases-and-storage",
           "platform/analytics",
           "platform/operate",
