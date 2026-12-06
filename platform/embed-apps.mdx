@@ -91,7 +91,9 @@ export function ProductPhotos({ sku }: { sku: string }) {
 | `view` | The screen to show. Leave it out to show the screen that opens first, if visitors can open it. |
 | `inputs` | Values for parameters marked **From the page (visitor input)**, such as `{ sku: "P-1001" }`. When they change, the screen updates. |
 
-The screen is read-only. If something is wrong, the component shows a short message instead of the screen, for example when the site isn't in **Allowed sites** or visitors made too many requests.
+The screen is read-only. If something is wrong, the component shows a short message instead of the screen, for example when visitors made too many requests (with how long to wait).
+
+When the key is revoked, embedding is off or the site isn't in **Allowed sites**, AgentRuntime refuses the request without the headers a browser needs to read the answer, so the page can't tell these cases apart. The component then says the app can't be shown right now: it may be turned off, or the site may not be allowed. Your browser's developer console shows the request as blocked by CORS. Check the switch, the key and **Allowed sites** on the Embed tab. (This message needs version 0.1.2 or later of the package.)
 
 ## Turn it off or change it
 
@@ -107,3 +109,4 @@ The screen is read-only. If something is wrong, the component shows a short mess
 - **Data from workflow runs, connections and app settings** is not shown to visitors.
 - **Photo links expire** after 15 to 30 minutes. The component asks for fresh ones when it updates. Don't save the links.
 - **Anyone can read what you open.** The key is meant to be public, so treat everything you open to visitors as public.
+- **Text on an open screen is public too.** Headings, labels and the column names of tables on a screen you opened reach visitors as you wrote them, even when the column itself isn't ticked. Only data from queries is limited to the ticked columns.
