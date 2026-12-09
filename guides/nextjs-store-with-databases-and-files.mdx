@@ -21,12 +21,16 @@ You need a workspace and two API keys, one for each app. Create each key in the 
 
 A key can never do more than the person who creates it. Create both keys as a workspace owner or admin.
 
-| Key | Scopes to tick | What it is for |
-|-----|----------------|----------------|
-| Store key | `mcp:read` (**View connections**) | Reading product rows and their photo links |
-| Admin key | `mcp:read`, `mcp:write` (**Manage connections**), `work:read` (**Read work items**), `work:write` (**Write work items**), `profile` (**Read own profile**) | Creating and changing products, uploading photos, and finding your workspace id |
+| Key | Scopes to tick | Which data (**Database rows**) | What it is for |
+|-----|----------------|--------------------------------|----------------|
+| Store key | `data:rows` (**Database rows**) | `shop`: `products`, read | Reading product rows and their photo links |
+| Admin key | `data:rows` (**Database rows**) and `files:upload` (**Upload files**) | `shop`: `products`, read, insert, update, delete | Creating and changing products, uploading photos, and finding your workspace id |
 
-Databases use the connection scopes, and Files is part of Work, so the work scopes cover uploads. `mcp:read` is enough to read rows with photo links, because AgentRuntime makes the links itself. `mcp:write` also lets a key manage connections, so keep the admin key on the admin server only.
+Under **Which data**, choose the database, the tables, and the actions the key may use. A key with `data:rows` works only on the databases and tables you list, and it cannot touch connections, MCP servers, or other databases. The Console lists databases that exist. If `shop` is not there yet, make the setup key first, do the first two steps below, and then make the store key and the admin key. `files:upload` lets the admin key upload new files and nothing else. The store reads photos through the rows, because AgentRuntime makes the links itself. See [Database keys](/api/authentication#database-keys) for all the rules.
+
+Every key made in the Console also carries `profile` (**Read own profile**) automatically, so you do not tick it.
+
+Creating the database and changing its schema are not allowed with `data:rows`. Do those two steps once, from your own machine, with a separate setup key that has `mcp:write` (**Manage connections**). Revoke the setup key when you are done. Do not give it to either app.
 
 <Warning>
   Keys belong in server code only: environment variables, Server Components, Server Actions, and Route Handlers. Never send a key to the browser, and never put one in a `NEXT_PUBLIC_*` variable. Also put your own sign-in in front of the admin app. Anyone who can call its actions can use its key.
@@ -45,21 +49,21 @@ Set these environment variables. Each app gets only its own key.
 
 <Steps>
   <Step title="Find your workspace id">
-    Every Tenant Data path contains your workspace id, called `tenant_id` in the API. Ask for it once with the admin key. This is why the admin key needs the `profile` scope.
+    Every Tenant Data path contains your workspace id, called `tenant_id` in the API. Ask for it once with the setup key. Every key made in the Console carries the `profile` scope, so any of your keys may call `/v1/me`.
 
     ```bash
     curl https://api.agentruntime.io/v1/me \
-      -H "Authorization: Bearer $AGENTRUNTIME_ADMIN_KEY"
+      -H "Authorization: Bearer $AGENTRUNTIME_SETUP_KEY"
     ```
 
     The answer is JSON. Copy the `tenant_id` value into `AGENTRUNTIME_TENANT_ID` for both apps.
   </Step>
   <Step title="Create the database">
-    Create the database once, from the admin side or from a setup script. This request makes a database called `shop` with one table, `products`.
+    Create the database once, from a setup script with your setup key (`mcp:write`). Set `AGENTRUNTIME_SETUP_KEY` in your shell only. This request makes a database called `shop` with one table, `products`.
 
     ```bash
     curl -X POST "https://api.agentruntime.io/v1/tenant-data/tenants/$AGENTRUNTIME_TENANT_ID/databases" \
-      -H "Authorization: Bearer $AGENTRUNTIME_ADMIN_KEY" \
+      -H "Authorization: Bearer $AGENTRUNTIME_SETUP_KEY" \
       -H "Content-Type: application/json" \
       -d '{
         "database_id": "shop",
@@ -97,11 +101,11 @@ Set these environment variables. Each app gets only its own key.
     - A `file` column cannot be a primary key, unique, auto-generated, a reference to another table, or have a default.
     - A column cannot later change between a list and a single value, or change to or from `file`. Add a new column instead.
 
-    To add a column later, call the schema migration endpoint. This example adds a second list of images:
+    To add a column later, call the schema migration endpoint with the setup key. This example adds a second list of images:
 
     ```bash
     curl -X POST "https://api.agentruntime.io/v1/tenant-data/tenants/$AGENTRUNTIME_TENANT_ID/databases/shop/schema/migrate" \
-      -H "Authorization: Bearer $AGENTRUNTIME_ADMIN_KEY" \
+      -H "Authorization: Bearer $AGENTRUNTIME_SETUP_KEY" \
       -H "Content-Type: application/json" \
       -d '{"operations":[{"op":"add_column","table":"products","column":{"name":"gallery","type":"file","array":true,"accept":"image/*"}}]}'
     ```
