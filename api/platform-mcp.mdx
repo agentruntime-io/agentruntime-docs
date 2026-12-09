@@ -72,10 +72,16 @@ A token only lets the assistant do what its scopes and your role allow.
 | Run workflows | `workflow:read`, `workflow:run`, `mcp:execute` |
 | Build and edit workflows | add `workflow:edit` |
 | Browse and set up connectors and connections | `mcp:read`, `mcp:write` |
+| Read, add, change, or delete rows in chosen databases | `data:rows`, with the databases, tables, and actions set in `pats_create`'s `data` object (see [Database keys](/api/authentication#database-keys)) |
+| Create databases, change their schema, or provision their MCP server | `mcp:write` (`data:rows` never allows these) |
+| Upload files | `files:upload` |
+| List and manage files | `work:read`, `work:write` |
 | Manage agents | `agent:read`, `agent:write` |
 | Read analytics | `analytics:read` |
 | Complete approval tasks | `task:complete:agent_review` or `task:complete:on_behalf` |
 | Let assistants send each other messages through a chat room | `chat:read`, `chat:write` (**Read chat**, **Write chat**) |
+
+`mcp:read` and `mcp:write` reach every database. Do not combine them with `data:rows` on a key that should stay narrow. The `pats_create` tool accepts the same `data` object as `POST /v1/pats`, and its `403` answers for databases look like `{"error":"data_access_denied","message":"..."}`.
 
 If a tool fails with `403`, the token is missing a scope or your role is too low. See [API authentication](/api/authentication).
 

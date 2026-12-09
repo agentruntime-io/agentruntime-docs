@@ -153,6 +153,8 @@ The same run state has a different word in each answer: a finished run is `succe
 
 `decision` is the fuller answer. It has an `outcome` (`running`, `awaiting_input`, `completed`, `failed`, or `stopped`), the waiting tasks in `blocked_on`, and the step results in `outputs`. A finished run returns only its last steps in `outputs`. Name other steps in `include_steps` (comma-separated step ids) and they are always returned, if they completed. Other options: `task_id`, `full=true` (no size limit), and `include_gate_payload=false`.
 
+A PAT needs `workflow:read` for these reads, with one exception. A key with `workflow:run` or `mcp:execute` may read the summary, context, events, decision, and snapshot of runs it started itself, without `workflow:read`. A run another key started answers `404`. Lists of runs and the run stream still need `workflow:read`. See [Read the runs a key started](/api/authentication#read-the-runs-a-key-started).
+
 Complete-task body:
 
 ```json
@@ -426,6 +428,39 @@ Read endpoints need billing read access. Changes (trial, subscription, top-ups, 
 
 ---
 
+## Databases (Tenant Data)
+
+These routes work on the databases of your workspace. They live under `/v1/tenant-data/tenants/{tenant}/databases`, where `{tenant}` is your workspace id (from `GET /v1/me`). A PAT can reach them with `mcp:read` or `mcp:write` (every database), or with `data:rows` (only the databases, tables, and actions listed on the key). See [Database keys](/api/authentication#database-keys).
+
+| Method | Path (after `/databases`) | `mcp:read` / `mcp:write` | `data:rows` key needs |
+|--------|---------------------------|--------------------------|-----------------------|
+| `GET` | `/` | `mcp:read` | Any `data:rows` key. Lists only databases the key has a rule for |
+| `GET` | `/{db}`, `/{db}/api-contract`, `/{db}/schema/versions`, `/{db}/schema/versions/{n}` | `mcp:read` | A rule for that database |
+| `GET` | `/{db}/tables/{table}/rows`, `/count`, `/stream` | `mcp:read` | `read` on the table. `expand=files` works |
+| `POST` | `/{db}/tables/{table}/rows` | `mcp:write` | `insert` on the table, and `update` if the insert can overwrite a row (`on_duplicate: "upsert"`, or a table whose own rule is upsert) |
+| `PATCH` | `/{db}/tables/{table}/rows` | `mcp:write` | `update` on the table |
+| `DELETE` | `/{db}/tables/{table}/rows` | `mcp:write` | `delete` on the table |
+| `POST` | `/{db}/query` (SQL that only reads) | `mcp:read` | `read` on every table of the database (`"tables": ["*"]`) |
+| `POST` | `/` (create a database), `/{db}/schema/migrate`, `/{db}/schema/migrate/preview`, `/{db}/mcp/provision`, `/{db}/mcp/binding`, `/{db}/mcp/bindings`, `/{db}/query` with `"read_only": false`, `DELETE /{db}` | `mcp:write` | Never allowed with `data:rows` |
+
+A call refused by a key's rules answers `403` with `{"error":"data_access_denied","message":"..."}`. A token can never do more than the person who created it: reading needs the right to read databases, and changing rows needs the right to change data.
+
+## Work files
+
+Work files live under `/v1/work/files`. A PAT reads them with `work:read` and changes them with `work:write`. A key with only `files:upload` may call these five routes and nothing else:
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/v1/work/files/presign` | Ask for an upload address |
+| `PUT` | `/v1/work/files/upload` | Upload the bytes |
+| `POST` | `/v1/work/files/confirm` | Confirm the upload and get the file record |
+| `POST` | `/v1/work/files/multipart/complete` | Finish a multipart upload |
+| `POST` | `/v1/work/files/multipart/abort` | Cancel a multipart upload |
+
+To read an uploaded photo back, use `rows?expand=files` on a table the key may read.
+
+---
+
 ## Personal access tokens
 
 Most people create tokens in the Console under **Settings → API keys**. These endpoints do the same from code.
@@ -438,6 +473,8 @@ Most people create tokens in the Console under **Settings → API keys**. These 
 | `DELETE` | `/v1/pats/{id}` | contributor+ | Revoke a token |
 
 A token can never do more than the person who created it.
+
+`POST /v1/pats` takes `name`, `scopes`, and, for a key with the `data:rows` scope, a `data` object with `rules`. See [Database keys](/api/authentication#database-keys) for the shape and the errors.
 
 ---
 
