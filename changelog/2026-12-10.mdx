@@ -1,0 +1,20 @@
+---
+title: Narrow API keys for databases and files
+date: 2026-12-10
+areas:
+  - platform
+summary: Create an API key that reads or changes only the databases, tables, and row actions you choose, upload files without wider access, and read the runs a key started.
+added:
+  - "**Database rows keys** — a new `data:rows` scope limits a key to the databases, tables, and actions (read, insert, update, delete) you list under **Which data** **GA** · API keys"
+  - "**Upload files key** — a new `files:upload` scope allows uploads and nothing else about files **GA** · API keys"
+  - "**Database app template** — ticks `data:rows` and `files:upload` in the Create API key dialog **GA** · API keys"
+  - "**Read your own runs** — a key with `workflow:run` or `mcp:execute` can read the summary, context, events, decision, and snapshot of runs it started, without `workflow:read` **GA** · API"
+changed:
+  - "`mcp:read` and `mcp:write` still reach every database. Their descriptions in the dialog now say so"
+---
+
+## Related docs
+
+- [Database keys](/api/authentication#database-keys)
+- [Read the runs a key started](/api/authentication#read-the-runs-a-key-started)
+- [Next.js store with databases and files](/guides/nextjs-store-with-databases-and-files)
