@@ -23,7 +23,7 @@ Platform MCP: **`ar_get_started`** → `documentation.tenant_data_authoring_skil
 | [references/history-and-upsert.md](references/history-and-upsert.md) | CRM current state + append-only history tables |
 | [references/platform-mcp-tenant-data.md](references/platform-mcp-tenant-data.md) | Apply schema, provision MCP, read api-contract |
 | [schemas/logical-schema.schema.json](schemas/logical-schema.schema.json) | Validate `{ "tables": [ … ] }` before apply |
-| [agentruntime-workflow-authoring](../agentruntime-workflow-authoring/SKILL.md) | `tenantdata_*` steps, upsert/Lua rules (`tenantdata-mcp.md`) |
+| [agentruntime-workflow-authoring](../agentruntime-workflow-authoring/SKILL.md) | `tenantdata_*` steps, upsert/Lua rules ([Tenant Data contract](../agentruntime-workflow-authoring/references/connectors-and-data.md#tenant-data-contract)) |
 
 ## Authoring rules (summary)
 
@@ -32,7 +32,8 @@ Platform MCP: **`ar_get_started`** → `documentation.tenant_data_authoring_skil
 3. **`on_duplicate: "upsert"`** for current-state entities; use **`fail`** or **`ignore`** for append-only history/event tables.
 4. Logical **`references`** are documentation today (foreign-key enforcement is limited); still model FK columns for agent clarity.
 5. After apply: **Provision MCP** on that database; workflow `instance_id` must target **that** instance (see workflow skill).
-6. Do not invent MCP tool argument keys — use `catalog_tools_schema` for `tenantdata_*`.
+6. **`tenantdata_delete` is off by default** on a database's MCP instance. Turn it on with `tenantdata_mcp_provision` and `allow_delete: true` (the same call changes the setting on an existing instance; `allow_delete: false` turns it off). It covers every workflow and agent using that instance. A delete also removes the files in the deleted rows' file columns and cannot be undone. `limit` on `tenantdata_delete` and `tenantdata_update` is a real cap: if more rows match, nothing changes and the call fails.
+7. Do not invent MCP tool argument keys — use `catalog_tools_schema` for `tenantdata_*`.
 
 ## Apply (agents)
 

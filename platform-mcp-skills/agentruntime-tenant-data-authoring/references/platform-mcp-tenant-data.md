@@ -12,7 +12,7 @@ Call **`ar_get_started`** first. Use **`tenant_id`** from response when tool inp
 | `tenantdata_schema_migrate_preview` | POST `…/schema/migrate/preview` | Preflight SQL + blockers |
 | `tenantdata_schema_migrate` | POST `…/schema/migrate` | Apply migration ops |
 | `tenantdata_api_contract_get` | GET `…/api-contract` | Published columns + upsert policy |
-| `tenantdata_mcp_provision` | POST `…/mcp/provision` | Create/update MCP instance |
+| `tenantdata_mcp_provision` | POST `…/mcp/provision` | Create/update MCP instance. `allow_delete: true` turns on `tenantdata_delete` for the instance (off by default); `false` turns it off |
 
 Work files (blobs): `files_upload_content`, `files_list`, `files_get`, `files_mcp_provision` — see `storage-stack.md`.
 
