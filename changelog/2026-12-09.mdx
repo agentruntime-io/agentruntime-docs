@@ -1,0 +1,26 @@
+---
+title: Run times, deletes and clearer run answers
+date: 2026-12-09
+areas:
+  - workflows
+  - platform
+  - api
+summary: A run records when it started, templates work inside arrays and nested objects, database deletes are off until you turn them on, and the run answers in the API are documented as they are.
+added:
+  - "**`run.started_at` and `run.run_id`** — every run records when it started (UTC) and its id. Read them as `{{run.started_at}}` in a template or `run.started_at` in Lua. A write can record a time without the caller sending one. **GA** · Workflows"
+  - "**Templates in arrays and nested objects** — in a tool step's `tool_args`, `{{…}}` is filled in at every depth, for example `\"rows\": [\"{{steps.build.result.row}}\"]` or a value inside `where.and[]` **GA** · Workflows"
+  - "**Run summary and decision answers** — the API reference and the OpenAPI file now describe `/summary` and `/decision`, with the status words and the failure details **GA** · API"
+changed:
+  - "**Deleting rows from a workflow is off by default** — `tenantdata_delete` fails until an assistant turns it on with the Platform MCP tool `tenantdata_mcp_provision` and `allow_delete: true`. The setting covers every workflow and agent that uses that database's instance. **GA** · Databases"
+  - "**`limit` on `tenantdata_delete` and `tenantdata_update` is a safety cap** — if more rows match than `limit`, nothing changes and the call fails **GA** · Databases"
+  - "**`skip_when` is spelled out** — the exact syntax is in the workflow authoring skill and the Step types page. Single quotes and `!` are not supported, and dry-run now warns about them **GA** · Workflows"
+fixed:
+  - "**The OpenAPI file matches the runtime** — step types use the current names (`mcp`, `lua`, `llm`, `human`, and so on), and the run events and run context answers show the real fields **GA** · API"
+---
+
+## Related docs
+
+- [Variables and inputs](/workflows/variables-and-inputs)
+- [Step types](/workflows/step-types)
+- [Databases and storage](/platform/databases-and-storage#how-workflows-use-databases-and-storage)
+- [API reference](/api/reference#read-a-run)
