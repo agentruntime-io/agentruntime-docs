@@ -101,12 +101,57 @@ When you `PATCH` a workflow you can send `base_revision` (the `revision` you las
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
 | `GET` | `/v1/runs` | viewer+ | Runs across the workspace (the data behind Command Center) |
-| `GET` | `/v1/workflows/{id}/runs/{runID}/summary` | viewer+ | Current status of one run |
+| `GET` | `/v1/workflows/{id}/runs/{runID}/summary` | viewer+ | Current status of one run, and why it failed |
+| `GET` | `/v1/workflows/{id}/runs/{runID}/decision` | viewer+ | What the run waits for and what it produced |
 | `GET` | `/v1/workflows/{id}/runs/{runID}/events` | viewer+ | Step-by-step event log |
-| `GET` | `/v1/workflows/{id}/runs/{runID}/context` | viewer+ | Run input and step results |
+| `GET` | `/v1/workflows/{id}/runs/{runID}/context` | viewer+ | State of each step and the step results |
 | `GET` | `/v1/tasks/pending` | viewer+ | Human tasks waiting for a decision, across the workspace |
 | `GET` | `/v1/workflows/{id}/runs/{runID}/tasks/pending` | viewer+ | Waiting tasks for one run |
 | `POST` | `/v1/workflows/{id}/runs/{runID}/tasks/{task_id}/complete` | contributor+ | Approve or reject a task |
+
+#### Read a run
+
+Poll `summary` to see where a run is. It is small and safe to call often.
+
+```json
+{
+  "run_id": "…",
+  "status": "failed",
+  "run_complete": true,
+  "orchestration_phase": "terminal",
+  "version": 14,
+  "execution": { "steps_completed_count": 2 },
+  "last_error": { "message": "…", "failed_step_id": "classify" }
+}
+```
+
+- `status` is `running`, `paused`, `succeeded`, `failed`, or `stopped`.
+- `run_complete` is `true` once the run has ended. `orchestration_phase` is `in_progress` or `terminal`.
+- `execution` lists `steps_running` and `steps_at_gate` (step ids) and gives `steps_completed_count`.
+- `last_error` appears when the run recorded an error. It can hold `message`, `failure_code`, `failure_layer`, `failed_step_id`, and `failure_detail`.
+
+`context` shows the steps themselves.
+
+```json
+{
+  "state": "running",
+  "steps": {
+    "classify": { "status": "step_completed", "attempt": 1, "output": { "result": { "category": "billing" } } }
+  },
+  "variables": { "steps": { "classify": { "category": "billing" } } }
+}
+```
+
+- `state` is `running` (also while paused), `completed`, or `failed` (also when the run was stopped).
+- `steps.<id>.status` is the name of the step's latest event, such as `step_completed` or `step_skipped`.
+- `steps.<id>.output.result` is the same value a workflow reads as `{{steps.<id>.result…}}`. An `llm` step's text is in `result.text`.
+- `variables.steps.<id>` is the result as later steps see it, after any edits by a reviewer.
+
+The same run state has a different word in each answer: a finished run is `succeeded` in `summary`, and `completed` in `context` and in run lists.
+
+`events` returns `items` (each with `id`, `event_type`, `event_sequence`, `occurred_at`, `step_id`, and `data`), `page_info` (`has_more`, `next_cursor`), and `total`, `limit`, `offset`. Page with `limit` and `offset`, or pass `next_cursor` as `cursor`.
+
+`decision` is the fuller answer. It has an `outcome` (`running`, `awaiting_input`, `completed`, `failed`, or `stopped`), the waiting tasks in `blocked_on`, and the step results in `outputs`. A finished run returns only its last steps in `outputs`. Name other steps in `include_steps` (comma-separated step ids) and they are always returned, if they completed. Other options: `task_id`, `full=true` (no size limit), and `include_gate_payload=false`.
 
 Complete-task body:
 
