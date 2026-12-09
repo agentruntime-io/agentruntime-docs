@@ -94,7 +94,15 @@ curl -sS "$AR_API/v1/workflows/WORKFLOW_ID/runs/RUN_ID/summary" \
   -H "Authorization: Bearer $AR_TOKEN"
 ```
 
-**What you should see:** the run's current status. For the step-by-step log use `.../runs/RUN_ID/events`, and for step results use `.../runs/RUN_ID/context`. You can also watch the run in **Command Center**.
+**What you should see:** the run's current status, for example:
+
+```json
+{ "run_id": "…", "status": "succeeded", "run_complete": true, "orchestration_phase": "terminal" }
+```
+
+`status` is `running`, `paused`, `succeeded`, `failed`, or `stopped`. When the run failed, `last_error` has the `message` and the `failed_step_id`.
+
+For the step-by-step log use `.../runs/RUN_ID/events` (the events are in `items`, each with an `event_type`). For step results use `.../runs/RUN_ID/context`: `steps.<id>.output.result` is the same value a workflow reads as `{{steps.<id>.result…}}`. For what a run waits for and what it produced, use `.../runs/RUN_ID/decision`; add `?include_steps=a,b` to be sure those steps' results are in `outputs`. A finished run is `succeeded` in `summary` and `completed` in `context` and in run lists. You can also watch the run in **Command Center**.
 
 ### Pause, resume, or stop
 

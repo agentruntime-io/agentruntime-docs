@@ -45,10 +45,15 @@ info:
 
     | Type | What it does |
     |------|-------------|
-    | `mcp_call` | Calls a tool on a remote MCP server |
-    | `llm_call` | Sends a prompt to an LLM and captures the response |
-    | `human_task` | Pauses the workflow until a human submits a decision |
-    | `lua_script` | Runs a sandboxed Lua script inline — no external round-trip |
+    | `mcp` | Calls a tool on an MCP server |
+    | `lua` | Runs a sandboxed Lua script inline — no external round-trip |
+    | `llm` | Sends a prompt to an LLM and captures the response |
+    | `human` | Pauses the workflow until a person submits a decision |
+    | `agent` | Hands work to an agent |
+    | `for_each` | Runs a group of steps once for each item in a list |
+    | `while` | Repeats a group of steps until a condition is met |
+    | `workflow` | Runs another workflow as a step |
+    | `external_agent` | Hands work to an agent that runs outside AgentRuntime |
 
 
     ## Template variables
@@ -59,6 +64,8 @@ info:
     {{steps.<step-id>.result.<field>}}   — result of a completed upstream step
     {{input.<field>}}                    — value from the workflow start payload
     ```
+
+    An `llm` step's text is in `{{steps.<step-id>.result.text}}`, not in `{{steps.<step-id>.result}}`.
 
     Parallel execution emerges automatically: steps whose `depends_on` are all satisfied run
     concurrently without any extra configuration.
@@ -100,8 +107,13 @@ tags:
       Use `GET /stream` for a WebSocket connection that pushes real-time events as the workflow executes.
   - name: Runs
     description: |
-      Query run history, event logs, and context snapshots. Every action in a run produces an
+      Query run history, event logs, context, and summaries. Every action in a run produces an
       immutable event — use the event log for debugging and audit.
+
+
+      **Status words.** The same run state has a different word in each answer. The run summary
+      says `succeeded` (and `running`, `paused`, `failed`, `stopped`). The run context says
+      `completed` (and `running` or `failed`). Run lists say `completed`.
   - name: Tasks
     description: |
       Human-in-the-loop (HITL) task management. When a workflow reaches a `human` step it
@@ -111,7 +123,7 @@ tags:
   - name: Builtin Tools
     description: |
       Query metadata about built-in tool capabilities provided by the runtime itself
-      (LLM invocation, human_task, etc.).
+      (LLM invocation, human tasks, etc.).
 
 components:
   securitySchemes:
@@ -170,7 +182,7 @@ components:
             workflow_id: "customer-support-v2"
             steps:
               - id: "classify"
-                type: "mcp_call"
+                type: "mcp"
                 name: "Classify intent"
                 tool_name: "classify_ticket"
                 tool_args:
@@ -178,17 +190,17 @@ components:
                 server_url: "https://tools.acme.com/mcp"
                 timeout_s: 10
               - id: "draft-reply"
-                type: "llm_call"
+                type: "llm"
                 name: "Draft reply"
                 model: "gpt-4o-mini"
                 prompt: "You are a support agent. Ticket: {{input.message}}. Category: {{steps.classify.result.category}}. Write a helpful reply."
                 depends_on: ["classify"]
               - id: "human-review"
-                type: "human_task"
+                type: "human"
                 name: "Agent review"
                 task_type: "reply_approval"
                 task_payload:
-                  draft: "{{steps.draft-reply.result}}"
+                  draft: "{{steps.draft-reply.result.text}}"
                   category: "{{steps.classify.result.category}}"
                 depends_on: ["draft-reply"]
         created_at:
@@ -268,20 +280,29 @@ components:
       type: object
       description: |
         An immutable record of something that happened during a run. Events are ordered by
-        `timestamp` and cover step lifecycle, human tasks, and run-level state changes.
-        Common `type` values: `step_started`, `step_completed`, `step_failed`,
-        `human_task_created`, `human_task_completed`, `run_completed`, `run_failed`.
+        `event_sequence` and cover step lifecycle, human tasks, and run-level state changes.
+        Common `event_type` values: `run_started`, `step_dispatched`, `step_completed`,
+        `step_failed`, `step_skipped`, `human_task_created`, `human_task_completed`,
+        `run_completed`, `run_failed`.
       properties:
         id:
           type: string
-          example: evt_01hw3k9x4v8m
+          example: 3f1c2a54-7d0e-4b8a-9c57-2a1e6d0b9f10
         run_id:
           type: string
           example: run_01hw3k9x4v8m
-        type:
+        step_id:
+          type: string
+          description: The step the event is about. Empty for run-level events.
+          example: classify
+        event_type:
           type: string
           description: Event type identifier.
           example: step_completed
+        event_sequence:
+          type: integer
+          description: Position of the event in the run's log, starting at 1 with no gaps.
+          example: 4
         data:
           type: object
           description: Event-specific payload. Shape varies by event type.
@@ -290,8 +311,11 @@ components:
             result:
               category: "billing"
               confidence: 0.94
-            duration_ms: 312
-        timestamp:
+        occurred_at:
+          type: string
+          format: date-time
+          example: "2026-04-10T11:00:01.312Z"
+        created_at:
           type: string
           format: date-time
           example: "2026-04-10T11:00:01.312Z"
@@ -300,7 +324,7 @@ components:
       type: object
       description: |
         A human-in-the-loop task waiting for a decision. Created when a workflow reaches a
-        `human_task` step. The workflow run stays in `paused` state until the task is completed.
+        `human` step. The workflow run stays in `paused` state until the task is completed.
       properties:
         id:
           type: string
@@ -363,7 +387,7 @@ components:
       properties:
         name:
           type: string
-          description: Tool identifier used in `tool_name` fields of `mcp_call` steps.
+          description: Tool identifier used in `tool_name` fields of `mcp` steps.
           example: classify_ticket
         description:
           type: string
@@ -468,10 +492,10 @@ paths:
         `workflow_id`, and a non-empty `steps` array. Each step requires `id`, `type`, and
         `name`, plus type-specific required fields:
 
-        - `mcp_call` requires `tool_name` and `server_url`
-        - `llm_call` requires `model` and `prompt`
-        - `human_task` requires `task_type`
-        - `lua_script` requires `script` (max 64 KB)
+        - `mcp` requires `tool_name` and an `instance_id` (or a `server_url`)
+        - `llm` requires `model` and `prompt`
+        - `human` requires `task_type`
+        - `lua` requires `script` (max 64 KB)
 
         Returns `201 Created` with the saved workflow including its assigned `id`.
       requestBody:
@@ -488,7 +512,7 @@ paths:
                 workflow_id: "customer-support-v2"
                 steps:
                   - id: "classify"
-                    type: "mcp_call"
+                    type: "mcp"
                     name: "Classify intent"
                     tool_name: "classify_ticket"
                     tool_args:
@@ -496,17 +520,17 @@ paths:
                     server_url: "https://tools.acme.com/mcp"
                     timeout_s: 10
                   - id: "draft-reply"
-                    type: "llm_call"
+                    type: "llm"
                     name: "Draft reply"
                     model: "gpt-4o-mini"
                     prompt: "Ticket: {{input.message}}. Category: {{steps.classify.result.category}}. Write a helpful reply."
                     depends_on: ["classify"]
                   - id: "human-review"
-                    type: "human_task"
+                    type: "human"
                     name: "Agent review"
                     task_type: "reply_approval"
                     task_payload:
-                      draft: "{{steps.draft-reply.result}}"
+                      draft: "{{steps.draft-reply.result.text}}"
                     depends_on: ["draft-reply"]
       responses:
         "201":
@@ -750,7 +774,7 @@ paths:
         | `step_started` | A step has been dispatched |
         | `step_completed` | A step finished successfully; `data.result` holds the output |
         | `step_failed` | A step failed; `data.error` describes the failure |
-        | `human_task_created` | A `human_task` step created a pending task; run is now paused |
+        | `human_task_created` | A `human` step created a pending task; run is now paused |
         | `human_task_completed` | A human submitted a decision; run is resuming |
         | `run_completed` | All steps finished; `data.outputs` holds the final outputs |
         | `run_failed` | The run terminated with an error |
@@ -861,17 +885,38 @@ paths:
         schema:
           type: string
         example: run_01hw3k9x4v8m
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 50
+        description: Number of events to return.
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          default: 0
+        description: Number of events to skip. Ignored when `cursor` is set.
+      - name: cursor
+        in: query
+        schema:
+          type: string
+        description: The `page_info.next_cursor` of the previous page.
     get:
       tags: [Runs]
       summary: List events for a run
       description: |
-        Returns the full **ordered event log** for a specific run. Every action — step
-        dispatched, step completed, human task created, run finished — produces an immutable
-        event. Use this for debugging, auditing, and replaying what happened.
+        Returns the **ordered event log** for a specific run, a page at a time. Every action —
+        step dispatched, step completed, human task created, run finished — produces an
+        immutable event. Use this for debugging, auditing, and replaying what happened.
 
 
-        Events are ordered chronologically. The `data` field shape varies by `type` — see the
-        WebSocket stream description for common event types.
+        Events are ordered by `event_sequence`. The `data` field shape varies by `event_type` —
+        see the WebSocket stream description for common event types.
+
+
+        The answer has `items` (the events), `page_info` (`has_more`, and `next_cursor` when
+        there is another page), and, when the total is known, `total`, `limit` and `offset`.
       responses:
         "200":
           description: Ordered event log.
@@ -880,49 +925,52 @@ paths:
               schema:
                 type: object
                 properties:
-                  events:
+                  items:
                     type: array
                     items:
                       $ref: "#/components/schemas/RunEvent"
+                  page_info:
+                    type: object
+                    properties:
+                      has_more:
+                        type: boolean
+                      next_cursor:
+                        type: string
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
               example:
-                events:
-                  - id: evt_001
+                items:
+                  - id: 3f1c2a54-7d0e-4b8a-9c57-2a1e6d0b9f10
                     run_id: run_01hw3k9x4v8m
-                    type: step_started
+                    step_id: classify
+                    event_type: step_dispatched
+                    event_sequence: 2
                     data:
                       step_id: classify
-                    timestamp: "2026-04-10T11:00:00.050Z"
-                  - id: evt_002
+                    occurred_at: "2026-04-10T11:00:00.050Z"
+                    created_at: "2026-04-10T11:00:00.050Z"
+                  - id: 8a0d51c3-19b4-4f0e-8a64-5b7c3e2d1a90
                     run_id: run_01hw3k9x4v8m
-                    type: step_completed
+                    step_id: classify
+                    event_type: step_completed
+                    event_sequence: 4
                     data:
                       step_id: classify
                       result:
                         category: billing
                         confidence: 0.94
-                      duration_ms: 312
-                    timestamp: "2026-04-10T11:00:00.362Z"
-                  - id: evt_003
-                    run_id: run_01hw3k9x4v8m
-                    type: step_started
-                    data:
-                      step_id: draft-reply
-                    timestamp: "2026-04-10T11:00:00.380Z"
-                  - id: evt_004
-                    run_id: run_01hw3k9x4v8m
-                    type: step_completed
-                    data:
-                      step_id: draft-reply
-                      result: "Hi! I can help you cancel. Go to Account Settings → Billing → Cancel Plan."
-                      duration_ms: 1840
-                    timestamp: "2026-04-10T11:00:02.220Z"
-                  - id: evt_005
-                    run_id: run_01hw3k9x4v8m
-                    type: human_task_created
-                    data:
-                      task_id: task_01hw3k9x4v8m
-                      step_id: human-review
-                    timestamp: "2026-04-10T11:00:02.240Z"
+                    occurred_at: "2026-04-10T11:00:00.362Z"
+                    created_at: "2026-04-10T11:00:00.362Z"
+                page_info:
+                  has_more: true
+                  next_cursor: "5"
+                total: 12
+                limit: 2
+                offset: 0
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -943,33 +991,295 @@ paths:
         example: run_01hw3k9x4v8m
     get:
       tags: [Runs]
-      summary: Get run context snapshot
+      summary: Get run context
       description: |
-        Returns the **current accumulated state** of the run — all resolved step results and
-        input values as a single object. Useful for inspecting what data is available to
-        pending steps, or for debugging an unexpected result.
+        Returns what the run holds right now: the state of each step and the step results.
+        Useful for inspecting what data is available to pending steps, or for debugging an
+        unexpected result.
 
 
-        This is a snapshot of the Redis-backed context at the time of the request. The shape is
-        `{ input: { ... }, steps: { <step-id>: { result: { ... } }, ... } }`.
+        Fields:
+
+        - `run_id`, `tenant_id`, `workflow_id`, `version`, `created_at`, `updated_at`.
+        - `state`: `running` (also while paused), `completed`, or `failed` (also when the run was stopped).
+        - `steps.<id>`: `status` (the name of the step's latest event, such as `step_completed`
+          or `step_skipped`), `attempt`, and, once the step has completed, `output.result` and,
+          when the step reports one, `context_budget`.
+        - `variables`: what later steps read. `variables.steps.<id>` is the step's result as
+          later steps see it, after any edits by a reviewer. A step that was skipped has
+          `skipped: true` there.
+        - `run_context`: the same step results, as `{ steps: { ... } }`.
+
+
+        `steps.<id>.output.result` in this answer is the same value a workflow reads as
+        `{{steps.<id>.result...}}`.
       responses:
         "200":
-          description: Context snapshot.
+          description: Run context.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run_id:
+                    type: string
+                  tenant_id:
+                    type: string
+                  workflow_id:
+                    type: string
+                  state:
+                    type: string
+                    enum: [running, completed, failed]
+                  version:
+                    type: integer
+                  steps:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        status:
+                          type: string
+                          description: Name of the step's latest event, for example `step_completed`.
+                        attempt:
+                          type: integer
+                        output:
+                          type: object
+                          properties:
+                            result:
+                              type: object
+                        context_budget:
+                          type: object
+                  variables:
+                    type: object
+                  run_context:
+                    type: object
+                  created_at:
+                    type: string
+                    format: date-time
+                  updated_at:
+                    type: string
+                    format: date-time
+              example:
+                run_id: run_01hw3k9x4v8m
+                tenant_id: 7c0f3e52-1a4d-4e0b-8f3a-9d2b6c1e5a47
+                workflow_id: wf_01hw3k9x4v8m
+                state: running
+                version: 9
+                steps:
+                  classify:
+                    status: step_completed
+                    attempt: 1
+                    output:
+                      result:
+                        category: billing
+                        confidence: 0.94
+                  draft-reply:
+                    status: step_completed
+                    attempt: 1
+                    output:
+                      result:
+                        text: "Hi! I can help you cancel. Go to Account Settings → Billing → Cancel Plan."
+                variables:
+                  steps:
+                    classify:
+                      category: billing
+                      confidence: 0.94
+                    draft-reply:
+                      text: "Hi! I can help you cancel. Go to Account Settings → Billing → Cancel Plan."
+                run_context:
+                  steps:
+                    classify:
+                      category: billing
+                      confidence: 0.94
+                    draft-reply:
+                      text: "Hi! I can help you cancel. Go to Account Settings → Billing → Cancel Plan."
+                created_at: "2026-04-10T11:00:00Z"
+                updated_at: "2026-04-10T11:00:02.240Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/workflows/{id}/runs/{run_id}/summary:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+        example: run_01hw3k9x4v8m
+    get:
+      tags: [Runs]
+      summary: Get run summary
+      description: |
+        Returns a small answer that is safe to poll: the run's status and, on a failure, why it
+        failed.
+
+
+        Fields:
+
+        - `run_id`, `tenant_id`, `version`.
+        - `status`: `running`, `paused`, `succeeded`, `failed`, or `stopped`. (`storage_status` repeats it.)
+        - `run_complete`: `true` once the run has ended.
+        - `orchestration_phase`: `in_progress` or `terminal`.
+        - `execution`: `steps_running` and `steps_at_gate` (step ids), and `steps_completed_count`.
+        - Optional fields, present when they apply: `correlation_id`, `session_id`,
+          `pause_reason`, `pending_task_count`, `blocked_on`.
+        - `last_error`, when the run recorded an error: `message`, `failure_code`,
+          `failure_layer`, `failed_step_id`, and sometimes `failure_detail`.
+
+
+        A finished run is `succeeded` here, `completed` in the run context, and `completed` in
+        run lists.
+      responses:
+        "200":
+          description: Run summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run_id:
+                    type: string
+                  tenant_id:
+                    type: string
+                  status:
+                    type: string
+                    enum: [running, paused, succeeded, failed, stopped]
+                  run_complete:
+                    type: boolean
+                  orchestration_phase:
+                    type: string
+                    enum: [in_progress, terminal]
+                  version:
+                    type: integer
+                  execution:
+                    type: object
+                    properties:
+                      steps_running:
+                        type: array
+                        items:
+                          type: string
+                      steps_at_gate:
+                        type: array
+                        items:
+                          type: string
+                      steps_completed_count:
+                        type: integer
+                  last_error:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      failure_code:
+                        type: string
+                      failure_layer:
+                        type: string
+                      failed_step_id:
+                        type: string
+                      failure_detail:
+                        type: object
+              example:
+                run_id: run_01hw3k9x4v8m
+                tenant_id: 7c0f3e52-1a4d-4e0b-8f3a-9d2b6c1e5a47
+                status: failed
+                run_complete: true
+                orchestration_phase: terminal
+                version: 14
+                execution:
+                  steps_completed_count: 2
+                last_error:
+                  message: "tool call failed"
+                  failed_step_id: classify
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/workflows/{id}/runs/{run_id}/decision:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+        example: run_01hw3k9x4v8m
+      - name: include_steps
+        in: query
+        schema:
+          type: string
+        description: |
+          Comma-separated step ids. The answer always returns the results of the steps you name
+          (when they have completed). Without it, a finished run returns only its last steps.
+      - name: task_id
+        in: query
+        schema:
+          type: string
+        description: Only return the waiting task with this id.
+      - name: full
+        in: query
+        schema:
+          type: boolean
+        description: Set `true` to lift the size limits on task payloads and results.
+      - name: include_gate_payload
+        in: query
+        schema:
+          type: boolean
+          default: true
+        description: Set `false` to leave the payload out of each waiting task.
+    get:
+      tags: [Runs]
+      summary: Get run decision
+      description: |
+        Returns a fuller answer than the summary, for a caller that has to decide what to do
+        next: what the run is waiting for and what it produced.
+
+
+        Fields:
+
+        - `outcome`: `running`, `awaiting_input`, `completed`, `failed`, or `stopped`.
+        - `run_id`, `tenant_id`, `storage_status` (the same words as `status` in the summary),
+          `orchestration_phase`, `run_complete`, `execution`, `pending_task_count`.
+        - `blocked_on`: the waiting tasks, each with its `task_id`, `step_id` and, unless you
+          turned it off, its `task_payload`.
+        - `outputs`: step id to result. While the run is going, every completed step is
+          returned. After it ends, only the last steps are, plus the ones you name in
+          `include_steps`. `outputs_truncated` is `true` when the size limit cut it short.
+        - `last_error`, once the run has ended in failure.
+        - `agent_user_summary`: one plain sentence about where the run stands.
+      responses:
+        "200":
+          description: Run decision.
           content:
             application/json:
               schema:
                 type: object
               example:
-                input:
-                  message: "I need help cancelling my subscription"
-                  customer_id: "cust_8821"
-                steps:
+                outcome: awaiting_input
+                run_id: run_01hw3k9x4v8m
+                storage_status: running
+                orchestration_phase: in_progress
+                run_complete: false
+                pending_task_count: 1
+                blocked_on:
+                  - task_id: task_01hw3k9x4v8m
+                    step_id: human-review
+                    task_payload:
+                      draft: "Hi! I can help you cancel."
+                outputs:
                   classify:
-                    result:
-                      category: billing
-                      confidence: 0.94
-                  draft-reply:
-                    result: "Hi! I can help you cancel. Go to Account Settings → Billing → Cancel Plan."
+                    category: billing
+                agent_user_summary: "Waiting on you: human approval required."
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1059,7 +1369,7 @@ paths:
 
 
         - **`approve`** — marks the task complete and signals the workflow to continue.
-          Downstream steps that depend on this `human_task` step will be dispatched next.
+          Downstream steps that depend on this `human` step will be dispatched next.
         - **`reject`** — marks the task rejected. Workflow behaviour on rejection depends on
           the step's `retry_count` and whether a fallback step is defined.
 
@@ -1132,7 +1442,7 @@ paths:
       summary: List available MCP tools
       description: |
         Returns all tool definitions discovered from registered MCP servers. Use this to see
-        which `tool_name` values are valid for `mcp_call` steps, and to inspect each tool's
+        which `tool_name` values are valid for `mcp` steps, and to inspect each tool's
         `input_schema` before authoring step arguments.
 
 

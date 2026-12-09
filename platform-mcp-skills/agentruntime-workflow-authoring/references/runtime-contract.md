@@ -8,7 +8,7 @@ Every step needs an id and type; give it a descriptive name. Top-level ids are u
 
 Top-level `depends_on` gives execution order, not just visual edges. Every top-level template reference must name a transitive ancestor. A nonempty `input_allowlist` of step ids is an additional restriction, never an alternative dependency. Lua reads are not inferred reliably by dry-run: wire them yourself.
 
-Inner steps may be `mcp`, `lua`, `llm`, `agent`, `workflow`, `for_each`, or `while` (loops nest). No `no_auto_start` or routing out of a body. Put upstream top-level dependencies on the parent; use inner ids for inner ordering. Body steps run one at a time per item, in topological order of their inner `depends_on`; steps with no dependency between them run in alphabetical order of id, NOT array order. Always chain inner steps explicitly. `skip_when` is ignored on inner steps; only `enabled` applies.
+Inner steps may be `mcp`, `lua`, `llm`, `agent`, `workflow`, `for_each`, or `while` (loops nest). No `no_auto_start` or routing out of a body. Put upstream top-level dependencies on the parent; use inner ids for inner ordering. Body steps run one at a time per item, in topological order of their inner `depends_on`; steps with no dependency between them run in alphabetical order of id, NOT array order. Always chain inner steps explicitly. `skip_when` is ignored on inner steps; only `enabled` applies (see [`skip_when`](#skip_when)).
 
 | Value | Template | Lua |
 |---|---|---|
@@ -29,6 +29,45 @@ Guard missing previous data on iteration zero:
 ```lua
 local prev = (loop.prev and loop.prev.capture) or {}
 return { page_token = prev.next_page_token or "" }
+```
+
+## Templates in `tool_args` at any depth
+
+In `tool_args`, templates are filled in at every depth: inside arrays and inside nested objects. Examples: `"rows": ["{{steps.build.result.row}}"]`, or a `value` inside `where.and[]`.
+
+- A template that is the whole string keeps its type. An object stays an object, a number stays a number.
+- Below the top level, only strings that contain `{{` are filled in. Other strings are sent as written.
+- A value that came from a template is never read as a template again.
+- `| omit` drops the key, or the array item. See [template-modifiers.md](template-modifiers.md).
+
+## `skip_when`
+
+`skip_when` skips one top-level step on one run. Inner steps ignore it: use `enabled` there. Docs page: [Step types](https://docs.agentruntime.io/workflows/step-types#settings-every-step-shares).
+
+Write the value as `"{{expr}}"` (one `{{ }}` around the whole thing), as a bare `"expr"`, or as a JSON boolean.
+
+A condition is one of:
+
+- a reference, or a literal, used as a value
+- exactly one `==` or `!=` between a reference and a JSON literal (a double-quoted string, a number, `true`, `false`, `null`)
+- exactly one `==` or `!=` between two references
+
+Join conditions with `&&` and `||`. `||` binds looser than `&&`. There are no parentheses, no `!`, and no `<` or `>`.
+
+References: `steps.<id>.result.<path>`, `input.<path>`, `connection.<path>`, `run.<field>`.
+
+The step is skipped when the value is `true`, the text `true`, `yes` or `1` (any letter case), or a number that is not zero. Anything else lets the step run. A missing or unresolved value also lets the step run, for `==` and for `!=`.
+
+Comparison rules: numbers compare as numbers, strings are case-sensitive, and values of different types are never equal.
+
+Single quotes and `!` are not supported. They pass validation but never take effect, so dry-run warns. To negate, use `!=` or compute a boolean in a `lua` step.
+
+```json
+"skip_when": "{{steps.parse.result.kind == \"text\"}}"
+```
+
+```json
+"skip_when": "{{steps.a.result.k == \"text\" && steps.b.result.ok}}"
 ```
 
 ## Lua
