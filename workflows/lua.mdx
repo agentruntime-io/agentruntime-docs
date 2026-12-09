@@ -32,11 +32,13 @@ These names are ready to use. You don't declare them.
 |---|---|
 | `input` | The run's start input, for example `input.customer_id`. If the start input is not an object (a list, text or a number), it is in `input.value`. |
 | `steps` | Results of earlier steps: `steps["step-id"].result`. A step id with hyphens also works with underscores, `steps.load_orders`, when that name is free. |
-| `run` | Details of the run: `run.run_id`, and when they apply `run.external_id`, `run.user_id`, `run.principal_id`, `run.trigger_type`, `run.segment_id`, `run.started_at` |
+| `run` | Details of the run: `run.run_id`, `run.started_at` (when the run started, UTC, RFC 3339; the same for every step and when a step runs again), and when they apply `run.external_id`, `run.user_id`, `run.principal_id`, `run.trigger_type`, `run.segment_id` |
 | `connection` | Details of the connection the run uses, when there is one |
 | `item`, `index` | Inside a `for_each` body: the current item and its position, counting from 0. Also as `foreach.item` and `foreach.index`. |
 | `body` | Inside a loop body: the results of the other body steps in the current item or round, `body.<inner-id>` |
 | `loop` | Inside a `while` body: `loop.iteration` (from 0) and `loop.prev.<inner-id>` (the previous round's results) |
+
+There is no clock function in Lua. To record a time, use `run.started_at`.
 
 `steps` only holds steps that **finished with a result**. A step that was skipped, or has not run, is `nil`. Guard before you index into it:
 

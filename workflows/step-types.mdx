@@ -53,7 +53,7 @@ Calls one tool on an MCP instance (an installed integration in your workspace).
 | `tool_name` | The tool to call |
 | `instance_id` | The MCP instance to use. Studio sets this when you pick an instance. |
 | `server_url` | A portable alternative that names the server instead. At run start AgentRuntime resolves it to an instance in your workspace. |
-| `tool_args` | The tool's arguments. Values can be templates. |
+| `tool_args` | The tool's arguments. Values can be templates, at any depth: inside arrays and nested objects too, for example `"rows": ["{{steps.build.result.row}}"]`. A template that is the whole string keeps its type. |
 | `contact_message` | Optional. Marks the step as a message to a contact and records it in the contact's conversation after a successful call: `{ "to", "text", "template" }`. `to` and `text` can be templates; `template` is a plain name. See [Messages your workflow starts](/workflows/conversation-sessions#messages-your-workflow-starts). |
 | `connection_resolution` | Which connection the tool uses: `workspace`, `principal` (the end user's own, in Embedded Connect), or `inherit` |
 | `timeout_s` | Time limit in seconds. Studio sets 60. If a step has no `timeout_s`, the engine allows 120 seconds. |
@@ -243,7 +243,7 @@ Click a step on the canvas and scroll its settings panel to the **Execution** se
 | `input_allowlist` | Which steps (or `human`) may send input or a handoff to this step. In Studio: **Accepts input from**. |
 | `no_auto_start`, `terminal` | For agents that hand work to each other. See [Autonomous episodes](/workflows/autonomous-episodes). |
 
-`skip_when` supports a value or a comparison with `==` or `!=`, and you can join several with `&&` and `||` (no parentheses). For anything more complex, compute a true/false value in a `lua` step and reference that. `skip_when` applies to top-level steps only: inside a loop body, use `enabled`. A step is skipped for `true`, the text `true`, `yes`, or `1`, or a non-zero number. A missing or unresolved value means the step runs.
+`skip_when` supports a value or a comparison with `==` or `!=`, and you can join several with `&&` and `||` (`||` binds looser; no parentheses, no `!`, no `<` or `>`). A comparison sits between a reference and a value written as JSON (a double-quoted string, a number, `true`, `false` or `null`), or between two references. Numbers compare as numbers, strings are case-sensitive, and values of different types are never equal. Single quotes and `!` are not supported: dry-run warns. For anything more complex, compute a true/false value in a `lua` step and reference that. `skip_when` applies to top-level steps only: inside a loop body, use `enabled`. A step is skipped for `true`, the text `true`, `yes`, or `1`, or a non-zero number. A missing or unresolved value means the step runs, for `==` and for `!=`. For the exact syntax, see the [authoring skill](https://github.com/agentruntime-io/agentruntime-docs/blob/main/platform-mcp-skills/agentruntime-workflow-authoring/references/runtime-contract.md#skip_when).
 
 The graph schema lists a `retry_count` field, but the runtime does not use it: a step that fails is not retried, and the run fails. Fix the cause and start a new run (see [Run recovery](/workflows/run-recovery)).
 
