@@ -247,7 +247,7 @@ The **SQL** tab runs SQL against the selected database. It starts with a query f
 If the query fails, the tab shows **Query failed** with the reason.
 
 <Note>
-SQL you run in the **SQL** tab skips the rules for file columns: ids aren't checked, and files you remove or overwrite stay in Files. Change file columns in the **Data** tab or through the API. The tab shows this note when the database has a file column.
+SQL you run in the **SQL** tab skips the rules for file columns: ids aren't checked, and a file you remove or overwrite is not deleted right away. A daily clean-up deletes a file that was uploaded in a file cell once no row in any of the workspace's databases uses it and it is more than a day old. Only files uploaded in a file cell are cleaned up this way, and never one kept with **Keep the files**. Change file columns in the **Data** tab or through the API. The tab shows this note when the database has a file column.
 </Note>
 
 ### The Data API tab
