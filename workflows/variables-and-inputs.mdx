@@ -35,8 +35,10 @@ Click **Variables** in the Studio toolbar. A side panel opens, **Variable refere
 | Section | What it holds | Template |
 |---|---|---|
 | **Start inputs** | Values the workflow receives when it starts. Each row shows a name, a type such as **String**, and its path. | `{{input.name}}` |
-| **Run context** | Read-only facts about the run, filled in when it starts: `run_id`, `external_id`, `external_user_id`, `principal_id`, `segment_id`, `user_id`, `trigger_type`, `started_at`. | `{{run.run_id}}` |
+| **Run context** | Read-only facts about the run, filled in when it starts: `run_id`, `started_at`, `workflow_id`, `external_id` (the same as `external_user_id`), `external_user_id`, `principal_id`, `user_id`, `segment_id`, `trigger_type`. Then the run's own custom values. | `{{run.run_id}}` |
 | **Connection context** | The identity of the resolved connection, filled in at run start, for example `connection_id`. | `{{connection.connection_id}}` |
+
+`{{run.<field>}}` reads these platform fields first, then the run's custom values. `started_at` is the time the run started (UTC, RFC 3339). It is the same for every step of the run, and when a step runs again. Use it to record a time in a write without asking the caller to send one. There is no clock function in templates or Lua.
 
 ### Add a start input
 
