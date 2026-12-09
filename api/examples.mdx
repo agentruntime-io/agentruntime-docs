@@ -222,6 +222,41 @@ curl -sS "$AR_API/v1/triggers/TRIGGER_ID/fires" -H "Authorization: Bearer $AR_TO
 
 ---
 
+## Register a custom MCP server
+
+**Needs:** the `mcp:write` scope.
+
+`POST /v1/mcp/servers`
+
+```json
+{
+  "name": "Living room relay",
+  "mcp_url": "https://tools.example.com/mcp",
+  "mode": "third_party"
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `name` | Required. The name shown in the Console. |
+| `mcp_url` | Your server's MCP endpoint. AgentRuntime reaches it through its MCP bridge. |
+| `canonical_url` | Use this instead of `mcp_url` when AgentRuntime should call your server directly. It must include a path, for example `/mcp`. |
+| `mode` | Send `third_party` for your own server. `first_party` and `composio` are for the platform's own catalog and are refused. |
+| `description` | Optional. |
+
+Don't put a token in either URL. Anyone in the workspace who can see the server can read its URL. See [Credentials](/integrations/custom-mcp-servers#credentials) for where secrets go.
+
+**What you should see:** a `201` response with the server's `id` and `"status": "draft"`.
+
+Then make the server's tools usable:
+
+1. `GET /v1/mcp/servers/{id}/discover` lists the tools your server reports.
+2. `POST /v1/mcp/servers/{id}/versions` publishes them. Send `version`, `build_ref`, the `tools` from discover (at least one) and `"activate": true`. The response has the new `version_id`.
+3. `POST /v1/mcp/servers/{id}/validate` runs the checks. Each entry in `checks` has a `type`, a `status` (`pass` or `fail`) and a `message`.
+4. Add an instance so workflows can use the server. See [MCP instances](/integrations/mcp-instances).
+
+---
+
 ## Create a custom connection
 
 **Needs:** the `mcp:write` scope.
