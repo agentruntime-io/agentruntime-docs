@@ -492,9 +492,29 @@ Things to handle in the answer:
 |--------|--------------|
 | `limit` and `offset` | Paging. Use `has_more` in the answer to know whether another page exists. |
 | `order_by` | `column:asc` or `column:desc`. Separate several with commas, such as `published:desc,title:asc`. |
-| `where` | A URL-encoded JSON filter. It has `and`, `or`, and `and_groups`. |
+| `where` | A URL-encoded JSON filter. See [Filters](#filters). |
 
-Filter operators are `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `like`, `is_null`, and `is_not_null`. On list columns you can also use `contains` (has all of the values), `overlaps` (has any of the values), `length_gte`, and `length_lte`. For example, this filter finds published products tagged `summer`:
+### Filters
+
+A filter is a group. A group has up to three keys. Each key holds a list:
+
+| Key | A row matches when |
+|-----|--------------------|
+| `and` | every item in the list matches |
+| `or` | at least one item in the list matches |
+| `and_groups` | every group in the list matches. This is the same as putting those groups in `and`. |
+
+When a group has more than one key, a row must match all of them. So `and` plus `or` means "all of these, and at least one of those".
+
+Each item in `and` or `or` is a condition or another group. A condition looks like this:
+
+```json
+{ "column": "slug", "op": "eq", "value": "linen-shirt" }
+```
+
+Filter operators are `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `like`, `is_null`, and `is_not_null`. `is_null` and `is_not_null` take no `value`. `like` ignores case, and `%` matches any text. On list columns you can also use `contains` (has all of the values), `overlaps` (has any of the values), `length_gte`, and `length_lte`.
+
+This filter finds published products tagged `summer`:
 
 ```json
 { "and": [
@@ -502,6 +522,55 @@ Filter operators are `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `like`, `is_nu
   { "column": "tags", "op": "contains", "value": ["summer"] }
 ] }
 ```
+
+This one finds either of two products:
+
+```json
+{ "or": [
+  { "column": "slug", "op": "eq", "value": "linen-shirt" },
+  { "column": "slug", "op": "eq", "value": "linen-trousers" }
+] }
+```
+
+This one finds published products with "linen" in the title or in the tags:
+
+```json
+{
+  "and": [{ "column": "published", "op": "eq", "value": true }],
+  "or": [
+    { "column": "title", "op": "like", "value": "%linen%" },
+    { "column": "tags", "op": "contains", "value": ["linen"] }
+  ]
+}
+```
+
+A group can have only one `or`. To ask for two "at least one of" lists, put each `or` in its own group inside `and`:
+
+```json
+{ "and": [
+  { "or": [
+    { "column": "color", "op": "eq", "value": "white" },
+    { "column": "color", "op": "eq", "value": "blue" }
+  ] },
+  { "or": [
+    { "column": "size", "op": "eq", "value": "M" },
+    { "column": "size", "op": "eq", "value": "L" }
+  ] }
+] }
+```
+
+`{ "and_groups": [ { "or": [...] }, { "or": [...] } ] }` gives the same result. Each item of `and_groups` is a group object, not a list.
+
+No `where`, or an empty `{}`, returns every row. A filter AgentRuntime cannot read is refused, never ignored. You get `400` with `"error": "validation_error"` and a message that names the place, such as `where.or[0]`. This happens for:
+
+- a key it does not know, such as `filter`, or a typo such as `colum`
+- a list where a group belongs, such as `"and_groups": [[...]]`
+- an empty `or` list, or an empty group `{}` inside a list
+- one object that mixes `column`/`op`/`value` with `and`, `or`, or `and_groups`
+
+<Warning>
+Before you update or delete a row you found with a filter, check that the answer has exactly the row you expect. Then send `by_primary_key` with that row's key.
+</Warning>
 
 ### Show the product list
 
