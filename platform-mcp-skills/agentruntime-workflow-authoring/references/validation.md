@@ -83,7 +83,7 @@ When connected to Platform MCP, prefer **`workflows_validate`** with inline `gra
 - Run-start `input_schema` may remain env-gated (`WORKFLOW_INPUT_SCHEMA_VALIDATION_ENABLED`).
 - `connection.primary_instance_id` may false-alarm in template dry-run until whitelist updated.
 - Studio UUID slug normalization — verify ids after saving.
-- Heuristic `tenantdata_upsert` cannot prove every branch; untraced `rows: ["{{item}}"]` may warn.
+- Heuristic `tenantdata_upsert` cannot prove every branch; untraced `rows: ["{{item}}"]` may warn. At run time the template is filled in inside the array ([runtime-contract.md](runtime-contract.md#templates-in-tool_args-at-any-depth)); the warning is only about what dry-run can trace.
 
 ## Changelog
 
