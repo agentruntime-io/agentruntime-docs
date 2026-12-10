@@ -1,17 +1,17 @@
 ---
 title: Resend connector
-description: Send transactional and broadcast email through Resend, and manage contacts, domains, and templates, from AgentRuntime workflows.
+description: Send transactional and broadcast email through Resend, start workflows when email arrives on your own domain, and manage contacts, domains, and templates, from AgentRuntime workflows.
 ---
 
 [Resend](https://resend.com) is an email service for sending email from your own domain. The **resend** connector lets workflow steps send single or batch emails, run broadcast campaigns, and manage contacts, segments, topics, domains, templates, webhooks, and automations in your Resend account.
 
-Typical uses: tell your team when a workflow finishes, email a customer a receipt or report, and keep a Resend contact list in step with another system.
+Typical uses: tell your team when a workflow finishes, email a customer a receipt or report, keep a Resend contact list in step with another system, and start a workflow when a customer emails an address on your domain (see [Receive email](#receive-email)).
 
 ## Prerequisites
 
 - A Resend account.
 - A sending domain verified in Resend, and a sender address on it (for example `notifications@yourdomain.com`). Resend also offers a test sender for early experiments; see Resend's own documentation for its limits.
-- A Resend API key. A key with sending access is enough for the email tools. Tools that manage contacts, domains, templates, webhooks, and API keys may need a key with full access.
+- A Resend API key. A key with sending access is enough for the email tools. Tools that manage contacts, domains, templates, webhooks, and API keys may need a key with full access, and so does [receiving email](#receive-email).
 - The **project_contributor** role or higher in your workspace.
 
 ## Connect in AgentRuntime
@@ -44,6 +44,7 @@ See [Authentication](/integrations/authentication) for how connections are attac
 - **Weekly digest.** Query your data with the [Postgres connector](/connectors/postgres), let an LLM step write the summary, then send it with `resend_send_email`.
 - **Welcome and onboarding email.** When a new sign-up arrives, call `resend_create_contact` to add them to Resend and `resend_send_email` to greet them.
 - **Campaigns.** Create a broadcast with `resend_create_broadcast` and send or schedule it with `resend_send_broadcast`, after a **human** step approves the content.
+- **Email replies into a ticket.** Customers answer your emails; the reply starts a workflow that adds it to the right ticket. See the guide [Email replies into a ticket](/guides/email-replies-into-a-ticket).
 
 ## Tools
 
@@ -185,13 +186,103 @@ Tools that take a contact accept either `contact_id` or `email`.
 
 ### Key parameters
 
-- `resend_send_email`: `to` (required, **a list** of addresses), `subject` (required), and `text` and/or `html`. The sender is always your configured `from_email`; it is not a tool argument. If you give neither `text` nor `html`, the body is `(empty body)`.
+- `resend_send_email`: `to` (required, **a list** of addresses), `subject` (required), and `text` and/or `html`. Optional `reply_to` (a list of addresses where answers go) and `headers` (extra email headers, one line each, for example `In-Reply-To` and `References` to thread a reply, or `Auto-Submitted: auto-replied` when no person wrote it; From, To, Cc, Bcc, Subject, Reply-To and Content-Type cannot be set there). The sender is always your configured `from_email`; it is not a tool argument. If you give neither `text` nor `html`, the body is `(empty body)`.
 - `resend_send_batch_emails`: `emails` (required), a list of 1 to 100 objects. Each has `to` (list), `subject`, `text`, and optionally `html`, `from` (defaults to your `from_email`), `reply_to`, `cc`, `bcc`, `scheduled_at`, `tags`, and `topic_id`.
 - `resend_list_audiences`: optional `page_size` (default 20, maximum 100). It returns audience names and a count only, not IDs.
 - `resend_create_broadcast`: `name`, `segment_id`, `subject`, and `text` are required; `html`, `preview_text`, `from`, and `reply_to` are optional. `resend_send_broadcast` takes `broadcast_id` and an optional `scheduled_at`.
 - `resend_create_contact`: `email` is required; `first_name`, `last_name`, `unsubscribed`, `properties`, `segment_ids`, and `topics` are optional.
 
 Most management tools return the full Resend response as JSON text in `raw_json`.
+
+## Receive email
+
+The connector can also **start a workflow when an email arrives** at an address on your own domain. Mail goes to your Resend account (you point the domain's MX record at Resend), and AgentRuntime takes it from there: it registers a webhook in your Resend account, checks each delivery's signature, fetches the full email with your key, and starts the workflow with it.
+
+<Steps>
+  <Step title="Turn on receiving in Resend">
+    In the Resend dashboard, turn on receiving for a domain and add the MX record Resend shows to your DNS. Use a **subdomain**, for example `reply.yourdomain.com`, if the domain already receives mail elsewhere: Resend's record would have to be the lowest priority, and a subdomain leaves your normal mailbox untouched. Every address at that domain is then received.
+  </Step>
+  <Step title="Use a full-access key">
+    Creating the webhook and reading received mail need a Resend API key with **full access**. A sending-only key is refused, and the trigger shows **Needs attention** with Resend's error. Put the key in the connection's `api_key` row (see [Connect in AgentRuntime](#connect-in-agentruntime)).
+  </Step>
+  <Step title="Add the trigger">
+    In **Workflow Studio**, open **Setup → Triggers**, click **Add a trigger**, choose **In an app you connected** and your Resend connection, and tick **An email arrives**. Add the filter **To this address** with the address the workflow is for, for example `support@reply.yourdomain.com`. Click **Create trigger**. AgentRuntime registers the webhook in your Resend account for you; there is nothing to copy.
+  </Step>
+  <Step title="Test it">
+    Open the trigger in **Runs → Triggers** and click **Test**. It sends a sample email through the normal path and **starts a real run**. Then send a real email to the address and watch it arrive in the trigger's **Activity**.
+  </Step>
+</Steps>
+
+One Resend account has one webhook, which sees the mail of all its receiving domains. Each trigger picks its addresses with filters, so you can have one trigger for `support@` and another for `orders@` on the same connection.
+
+### Events and filters
+
+| Event | When | On by default |
+|-------|------|---------------|
+| **An email arrives** (`email.received`) | A person's email reached one of your addresses | Yes |
+| **An automatic email arrives** (`email.automated`) | An auto-reply, a bounce or delivery report, or your own sent mail coming back | No |
+
+Automatic mail is kept apart so that an out-of-office reply or a bounce can never start a reply that is answered again. AgentRuntime sorts an email there when it carries `Auto-Submitted` (other than `no`), `X-Autoreply`, `X-Autorespond` or `Precedence: auto_reply`, when it is a delivery report or has an empty sender, or when it comes from your connection's `from_email` or from one of your own receiving addresses. Nothing is dropped: tick **An automatic email arrives** to handle bounces in a workflow.
+
+| Filter | Matches |
+|--------|---------|
+| **To this address** | The address appears in `recipients` (To, Cc, and the envelope, so forwarded and Bcc mail match too) |
+| **From this sender** | `from` is exactly this address |
+| **Subject contains** | The subject contains this text |
+| **Only passed DMARC** | `auth.dmarc` equals what you enter; enter `pass` |
+
+Mailing-list and bulk mail (`List-Id`, `Precedence: bulk`) stays in **An email arrives** with `bulk` set to `true`, so you can skip it in the workflow.
+
+### What the workflow receives
+
+The email becomes the run's input, read as `{{input.*}}`. The field names are the same for every email provider AgentRuntime supports or adds later, so a workflow keeps working if you change provider.
+
+| Field | What it holds |
+|-------|---------------|
+| `from`, `from_name` | Sender address (lower case) and display name |
+| `to`, `cc`, `recipients` | Addresses, lower case. `recipients` joins the envelope recipients, To and Cc |
+| `reply_to` | Reply-To addresses, if the sender set them |
+| `subject` | Subject line |
+| `text`, `html` | The bodies. `text` is cut at 256 KiB and `html` at 512 KiB; `text_truncated` and `html_truncated` say when |
+| `message_id`, `in_reply_to`, `references` | Threading headers: match `in_reply_to` against the `Message-ID` of an email you sent |
+| `attachments` | Each attachment's `attachment_id`, `filename`, `content_type` and `size`. The files stay in Resend: call `resend_get_received_email_attachment` (its link lasts one hour) to fetch one |
+| `auth` | SPF, DKIM and DMARC results: `pass`, `fail`, `gray`, `processing_failed` or `unknown` |
+| `automated` | Why an email went to the automatic event; empty otherwise |
+| `bulk` | `true` for mailing-list and bulk mail |
+| `email_id`, `received_at` | Resend's id of the email and when it arrived |
+
+The full message stays available with `resend_get_received_email`, including a link to the raw email.
+
+<Warning>
+  Anyone can write any address in `From`. Do not act on the sender's identity (change an order, show account data) unless `auth.dmarc` is `pass` or the workflow checks the sender another way, for example a code you put in the subject of the email they are answering. Treat the email text as untrusted input: an agent step that reads it should not also get a tool that sends email or changes data on the sender's word alone.
+</Warning>
+
+### Replying
+
+Send replies with `resend_send_email`. Set `reply_to` to your receiving address so the customer's answer starts the workflow again, and pass the headers that thread the reply and stop loops:
+
+```json
+{
+  "to": ["{{input.from}}"],
+  "subject": "Re: {{input.subject}}",
+  "text": "Thanks, we got your message.",
+  "reply_to": ["support@reply.yourdomain.com"],
+  "headers": {
+    "In-Reply-To": "{{input.message_id}}",
+    "References": "{{input.message_id}}",
+    "Auto-Submitted": "auto-replied"
+  }
+}
+```
+
+Use `Auto-Submitted: auto-replied` only when no person wrote the reply. It tells other systems not to answer it automatically.
+
+### Limits and retention
+
+- Each received email counts toward your Resend plan's quota, in your Resend account.
+- By default a connection takes up to 60 emails a minute that match a trigger. More are kept and show as **Blocked** (rate limited) in **Activity**, where you can **Replay** them. A workspace can raise the cap for a connection; see [Event cap](/integrations/triggers#event-cap).
+- Email bodies are kept with the event for 7 days, so **Replay** works for a week; the activity rows are kept for 90 days.
+- If AgentRuntime cannot fetch an email (Resend busy, a key that was changed), Resend delivers it again later, retrying for about a day.
 
 ## Example
 
@@ -235,11 +326,15 @@ These are the settings on the instance's config profile. When you use a connecti
 | `Resend API error 401` | The API key is wrong or was deleted. Create a new key and use **Rotate** on the connection. |
 | `Resend API error 429` | Resend's rate limit. The connector retries a few times; space out large loops. |
 | Email lands in spam | Set up SPF, DKIM, and DMARC for your sending domain in your DNS provider. |
+| The email trigger shows **Needs attention** | Resend refused the webhook. Usually the key has sending access only: create a full-access key and use **Rotate** on the connection. AgentRuntime registers the webhook again on its own within about ten minutes. |
+| An email never reaches the workflow | Check the receiving domain's MX record in Resend, then the trigger's filters: **To this address** must match an address the email was sent to. An auto-reply or bounce goes to **An automatic email arrives** instead. |
 
 ## Related
 
 - [Integrations quickstart](/integrations/quickstart)
 - [Gmail connector](/connectors/gmail) to send from a user's Google mailbox instead
 - [Form to Postgres to Resend digest](/guides/form-webhook-postgres-resend-digest)
+- [Email replies into a ticket](/guides/email-replies-into-a-ticket)
+- [External triggers](/workflows/external-triggers#in-an-app-you-connected)
 - [Connector catalog](/integrations/connector-catalog)
 - [Troubleshooting](/platform/troubleshooting)
