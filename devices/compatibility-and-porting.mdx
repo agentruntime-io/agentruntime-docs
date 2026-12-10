@@ -42,15 +42,15 @@ Devices with no network of their own (Zigbee, Bluetooth, LoRa, serial) connect t
 
 | Hardware | Path | Status |
 |----------|------|--------|
-| Raspberry Pi (64-bit and 32-bit), NVIDIA Jetson, other ARM Linux | [`ar connect`](/devices/local-mcp-servers) | Supported (Raspberry Pi) |
-| x86 Linux, macOS, Windows | [`ar connect`](/devices/local-mcp-servers) | Supported (a desktop with a local MCP server) |
+| Raspberry Pi (64-bit and 32-bit), NVIDIA Jetson, other ARM Linux | [`agentruntime connect`](/devices/local-mcp-servers) | Supported (Raspberry Pi) |
+| x86 Linux, macOS, Windows | [`agentruntime connect`](/devices/local-mcp-servers) | Supported (a desktop with a local MCP server) |
 | Anything that runs Node, Python, Go, Rust or Java | From scratch | Possible |
 
 ### Devices without their own network
 
 | Kind | Path | Status |
 |------|------|--------|
-| Zigbee, Matter/Thread, Bluetooth LE, LoRa, Modbus, serial | Gateway: a Raspberry Pi running `ar connect`, or an ESP32 running the library, offers the devices behind it as its own devices | Possible today by hand |
+| Zigbee, Matter/Thread, Bluetooth LE, LoRa, Modbus, serial | Gateway: a Raspberry Pi running `agentruntime connect`, or an ESP32 running the library, offers the devices behind it as its own devices | Possible today by hand |
 
 ## What a device needs
 
@@ -218,5 +218,5 @@ It prints the address and a test secret. Point your client at `ws://<your comput
 ## Related
 
 - [Write firmware with the Arduino library](/devices/arduino-library)
-- [Local MCP servers with ar connect](/devices/local-mcp-servers)
+- [Local MCP servers with agentruntime connect](/devices/local-mcp-servers)
 - [Devices overview](/devices/overview)
