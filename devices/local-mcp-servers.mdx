@@ -8,6 +8,10 @@ An MCP server that runs on your own machine, for example at `http://127.0.0.1:80
 
 `connect` is a command of the AgentRuntime CLI. The CLI installs as `agentruntime`, with the short alias `agent`, so `agent connect` works too.
 
+<Note>
+  `agentruntime connect` comes in the next CLI release. Until then, the CLI you install does not have it.
+</Note>
+
 ## Install the CLI
 
 <Tabs>
@@ -36,6 +40,12 @@ The installer needs no admin rights and checks a SHA-256 checksum. If you alread
 ## The config file
 
 The config is a JSON file. By default `connect` reads `connect.json` in the `agentruntime` folder of your user config directory; use `--config` to name another file. Unknown fields are refused, so a typo is reported.
+
+| System | Default config file |
+|--------|--------------------|
+| Windows | `%AppData%\agentruntime\connect.json` |
+| macOS | `~/Library/Application Support/agentruntime/connect.json` |
+| Linux | `$XDG_CONFIG_HOME/agentruntime/connect.json`, or `~/.config/agentruntime/connect.json` when `XDG_CONFIG_HOME` is not set |
 
 ```json
 {
@@ -153,7 +163,7 @@ AgentRuntime checks who may call the server before it forwards anything. Your lo
 | Topic | Behaviour |
 |-------|-----------|
 | While the machine is offline | Calls to its servers fail fast with `503`. Nothing is queued. |
-| Size of a request or an answer | 64 KB. A larger request is refused with `413`, and a larger answer reaches the caller as a `502` with an error naming the limit. **To be confirmed:** a larger limit for MCP answers is being decided. |
+| Size of a request or an answer | 64 KB. A larger request is refused with `413`. A larger answer fails: the caller gets a `502` with an error naming the 64 KB limit. A local server with a very long tool list can hit this on `tools/list`. |
 | Calls at once | Up to 16 MCP calls at a time for each connection |
 | Servers and devices per endpoint | Up to 32 in all |
 | Removing a server from the config | Its tools stop working. Its MCP server stays in the Console until you archive it. |
