@@ -7,12 +7,12 @@ description: Use the AgentRuntimeEdge library on an ESP32 to declare commands, e
 `AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The library is not published yet. It will be linked here when it is. Until then, the protocol is open: see [Device compatibility and porting](/devices/compatibility-and-porting) to build your own client.
+  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), version 0.1.0. It is compiled for the Arduino-ESP32 core 4.0.0 and has not yet been run on physical hardware. It is not in the Arduino Library Manager yet.
 </Note>
 
 **What you need:**
 
-- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is built and tested with core 4.0.0. For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
+- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is compiled for core 4.0.0; other core versions are untested. For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
 - An endpoint secret from the Console. See [Connect a device](/devices/connect-a-device).
 - Wi-Fi with internet access on port 443. No inbound port is needed.
 
@@ -24,7 +24,19 @@ The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by M
 arduino-cli lib install ArduinoJson WebSockets
 ```
 
-How to install `AgentRuntimeEdge` itself will be described here once the library is published.
+Then install `AgentRuntimeEdge` itself from its GitHub release (it is not in the Library Manager yet):
+
+1. Download `AgentRuntimeEdge-0.1.0.zip` from the [v0.1.0 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.1.0).
+2. In the Arduino IDE, choose **Sketch > Include Library > Add .ZIP Library** and pick the file.
+
+With `arduino-cli`, allow ZIP installs once, then install the file:
+
+```bash
+arduino-cli config set library.enable_unsafe_install true
+arduino-cli lib install --zip-path AgentRuntimeEdge-0.1.0.zip
+```
+
+The library's examples then appear under **File > Examples > AgentRuntimeEdge**.
 
 ## A complete example
 
@@ -85,7 +97,7 @@ void loop() {
 
 Upload it, open the Serial Monitor, and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
 
-When the library is published, it will include this example as a [Wokwi](https://wokwi.com) project, so you can try it in the browser simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password.
+The library's `RelayButton` example also includes a [Wokwi](https://wokwi.com) project (`diagram.json` and `wokwi.toml`), so you can try it in the simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password. The project has not been run in Wokwi yet.
 
 ## Declare a device
 

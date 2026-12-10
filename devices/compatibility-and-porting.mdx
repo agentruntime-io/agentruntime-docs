@@ -105,7 +105,7 @@ Rules for adapters:
 
 **ESP32 adapter note.** The ESP32 adapter uses the arduinoWebSockets library, which refuses incoming messages over 15 KB on ESP32 and drops the connection. Keep command arguments small on these boards.
 
-**To write an adapter:** implement the interface on the board's network stack and WebSocket client, run the [conformance server](#conformance-checklist) against it, and, once the library is published, open a pull request to it with the board added to its compatibility table and the checklist results attached.
+**To write an adapter:** implement the interface on the board's network stack and WebSocket client, run the [conformance server](#conformance-checklist) against it, and open a pull request to the [library](https://github.com/agentruntime-io/edge-arduino) with the board added to its compatibility table and the checklist results attached.
 
 ## Build from scratch or port
 
@@ -199,7 +199,7 @@ A client is compatible when it passes all of these against the conformance serve
 7. Reconnects with backoff and jitter after the server drops it, and stops after `close` `revoked`.
 8. Stays within every limit under a burst test.
 
-**The conformance server** is a small Go program that plays AgentRuntime on your desk, so you can run the checklist without a workspace. It comes with the library when the library is published; until then, run the checks against a test workspace. Once you have it:
+**The conformance server** is a small Go program that plays AgentRuntime on your desk, so you can run the checklist without a workspace. It is in the `conformance` folder of the [library repository](https://github.com/agentruntime-io/edge-arduino):
 
 ```bash
 cd conformance
@@ -212,8 +212,8 @@ It prints the address and a test secret. Point your client at `ws://<your comput
 
 ## Get help and contribute
 
-- The library (MIT licence) is not published yet. It will be linked here when it is, with its examples, the ESP32 adapter, the porting guide and an issue tracker. Until then, the protocol on this page is open: you can build your own client from it.
-- Once it is published, new adapters and ports are welcome as pull requests, with the board added to the compatibility table and the checklist results attached.
+- The library (MIT licence) is at [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), with its examples, the ESP32 adapter, the porting guide, the conformance server and an issue tracker.
+- New adapters and ports are welcome as pull requests, with the board added to the compatibility table and the checklist results attached.
 
 ## Related
 
