@@ -6,7 +6,9 @@ description: Use the AgentRuntimeEdge library on an ESP32 to declare commands, e
 
 `AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
-**Library repository:** `TODO: library repo URL`
+<Note>
+  The library is not published yet. It will be linked here when it is. Until then, the protocol is open: see [Device compatibility and porting](/devices/compatibility-and-porting) to build your own client.
+</Note>
 
 **What you need:**
 
@@ -16,21 +18,13 @@ description: Use the AgentRuntimeEdge library on an ESP32 to declare commands, e
 
 ## Install
 
-The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by Markus Sattler, version 2.4 or newer.
+The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by Markus Sattler, version 2.4 or newer. Install them now, from **Library Manager** in the Arduino IDE or with `arduino-cli`:
 
-<Tabs>
-  <Tab title="Arduino IDE">
-    1. Open **Library Manager** and install **ArduinoJson** and **WebSockets** (by Markus Sattler).
-    2. Download the `AgentRuntimeEdge` library from its repository and add it with **Sketch → Include Library → Add .ZIP Library**.
-  </Tab>
-  <Tab title="arduino-cli">
-    ```bash
-    arduino-cli lib install ArduinoJson WebSockets
-    ```
+```bash
+arduino-cli lib install ArduinoJson WebSockets
+```
 
-    Then copy the `AgentRuntimeEdge` folder into your Arduino libraries folder.
-  </Tab>
-</Tabs>
+How to install `AgentRuntimeEdge` itself will be described here once the library is published.
 
 ## A complete example
 
@@ -91,7 +85,7 @@ void loop() {
 
 Upload it, open the Serial Monitor, and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
 
-The library's repository also has this example as a [Wokwi](https://wokwi.com) project, so you can try it in the browser simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password.
+When the library is published, it will include this example as a [Wokwi](https://wokwi.com) project, so you can try it in the browser simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password.
 
 ## Declare a device
 
@@ -212,7 +206,7 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 
 ## Test without a workspace
 
-The library's repository has a small **conformance server** that plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device. It needs Go:
+The library will come with a small **conformance server** that plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device. It needs Go:
 
 ```bash
 cd conformance
