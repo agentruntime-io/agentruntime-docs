@@ -44,10 +44,12 @@ A token can never do more than you can. If your role is `project_viewer`, a toke
     | Scope | Lets the token… |
     |-------|-----------------|
     | `workflow:read` | List workflows, runs, events, and pending tasks |
-    | `workflow:run` | Start, pause, resume, and stop runs, and validate workflows |
+    | `workflow:run` | Start, pause, resume, and stop runs, and validate workflows. Also read the runs the key started (see [Read the runs a key started](#read-the-runs-a-key-started)) |
     | `workflow:edit` | Create, change, and archive workflows |
     | `mcp:execute` | Call MCP tools directly. Runs you start through the API don't need it |
-    | `mcp:read` / `mcp:write` | Read, or change, connections, MCP servers, and instances |
+    | `mcp:read` / `mcp:write` | Read, or change, connections, MCP servers, and instances. Also read, or change, **every** database |
+    | `data:rows` | Read, add, change, or delete rows only in the databases and tables you choose (see [Database keys](#database-keys)) |
+    | `files:upload` | Upload new files, and nothing else about files |
     | `task:complete:agent_review` | Approve or reject a task as a designated approver agent |
     | `task:complete:on_behalf` | Approve or reject a task for a person who delegated it |
     | `webhook:manage` | Manage triggers, such as creating an HTTP trigger |
@@ -55,7 +57,7 @@ A token can never do more than you can. If your role is `project_viewer`, a toke
     | `analytics:read` | Read analytics |
     | `billing:read` | Read usage and billing |
 
-    The dialog shows the full list under **Scopes**, grouped as **Connections**, **Workflows**, **Agents**, **Chat**, **Memory**, **LLM**, **Work (boards & tasks)**, **Triggers**, **Billing & usage**, **Platform** and **Administration**. Each scope has a label, its code, and a short description. A count next to **Scopes** shows how many of the listed scopes your role can grant.
+    The dialog shows the full list under **Scopes**, grouped as **Connections**, **Databases**, **Workflows**, **Agents**, **Chat**, **Memory**, **LLM**, **Work (boards & tasks)**, **Triggers**, **Billing & usage**, **Platform** and **Administration**. Each scope has a label, its code, and a short description. A count next to **Scopes** shows how many of the listed scopes your role can grant.
   </Step>
   <Step title="Create and copy the token">
     Click **Create key**. The token is shown **once**. Copy it into a secrets manager. If you lose it, revoke the key and create a new one.
@@ -73,9 +75,12 @@ A template is a ready-made set of scopes for a common job. In the **Create API k
 | **All** | Every scope your role can grant | All of them | None |
 | **Embedded Connect** | Host connect popups, receive connection webhooks, and run workflows per end user | `connect:write`, `connect:execute`, `workflow:run` | `Embedded Connect — production` |
 | **Embedded Connect (connect only)** | End users, connect links and partner webhooks only, with no workflow runs | `connect:write` | `Embedded Connect — connect` |
-| **Run workflows** | Start runs through the API for workflows that already exist | `workflow:read`, `workflow:run`, `mcp:execute` | `Workflow automation` |
+| **Run workflows** | Start runs through the API for workflows that already exist | `workflow:read`, `workflow:run`, `mcp:execute`, `profile` | `Workflow automation` |
+| **Database app** | Read and change rows in chosen databases, and upload files | `data:rows`, `files:upload` | `Database app` |
 | **Triggers** | Create and manage triggers, such as an HTTP trigger that other systems call | `workflow:run`, `mcp:execute`, `webhook:manage` | `Triggers` |
 | **Usage export** | Read-only usage and billing reports. Add workflow scopes if the key also runs workflows. | `billing:read` | `Usage export` |
+
+Every key you make in the Console also carries `profile` (**Read own profile**), so you do not need to tick it. It lets the key call `GET /v1/me`.
 
 A template shows a lock if your role cannot grant all of its scopes. Hover over it to see which ones are missing. A single scope your role cannot grant is locked too. Ask a workspace admin if you need it.
 
@@ -92,6 +97,122 @@ Three scopes are for [Embedded Connect](/integrations/embedded-connect). They ap
 The two scopes next to them, `mcp:read` (**View connections**) and `mcp:write` (**Manage connections**), cover connections in general. For end users and connect links, the hints in the dialog say to prefer `connect:read` and `connect:write`. The **Embedded Connect** template uses `connect:write`, `connect:execute` and `workflow:run`. **Embedded Connect (connect only)** uses `connect:write`, which includes everything `connect:read` does. Neither includes `mcp:*` scopes, so a partner's key can't change your MCP servers, tools or connections. If your backend also calls MCP tools directly, add `mcp:execute` yourself. Only workspace owners and admins can grant the `connect:*` scopes. Keys you made earlier keep their scopes.
 
 The dialog notes that Embedded Connect partner webhooks use `connect:write`. The `webhook:manage` scope is only for [triggers](/integrations/triggers).
+
+### Database keys
+
+Keys with `mcp:read` or `mcp:write` reach every database of the workspace, and they also cover connections and MCP servers. For an app that only needs some data, use a database key instead. It has two scopes, under **Databases** in the dialog:
+
+| Scope | Label in the dialog | What it lets the key do |
+|-------|---------------------|-------------------------|
+| `data:rows` | **Database rows** | Read, add, change, or delete rows, only in the databases and tables you list on the key, and only with the actions you list. It never touches connections, MCP servers, schema changes, new databases, or SQL that writes |
+| `files:upload` | **Upload files** | Upload new files. It cannot list, read, change, or delete files |
+
+#### Choose which data
+
+A `data:rows` key carries a list of **rules**. Each rule has three parts:
+
+- `database`: a database key as it appears in the API path, for example `shop`, or `"*"` for every database, including ones you make later.
+- `tables`: table names, or `["*"]` for every table of that database, including tables you add later.
+- `actions`: any of `read`, `insert`, `update`, and `delete`.
+
+What the key may do on one table is everything that every matching rule allows, added together. Names are compared exactly and are case-sensitive. A key may have 1 to 50 rules, and a rule may name 1 to 100 tables. A `data:rows` key with no rules can do nothing.
+
+In the Console, tick **Database rows**. A **Which data** list appears. For each rule choose the **Database** (or **All databases**), the **Tables** (or **All tables, including new ones**), and the **Actions** (**Read rows**, **Add rows**, **Change rows**, **Delete rows**). Click **Add rule** for more rules. The **Database app** template ticks `data:rows` and `files:upload` for you. The Console blocks a `data:rows` key with no rule.
+
+Through the API, send `scopes` and a `data` object when you create the key:
+
+```bash
+curl -X POST "https://api.agentruntime.io/v1/pats" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Shop storefront",
+    "scopes": ["data:rows"],
+    "data": {
+      "rules": [
+        { "database": "shop", "tables": ["products", "categories"], "actions": ["read"] },
+        { "database": "shop", "tables": ["newsletter"], "actions": ["insert"] }
+      ]
+    }
+  }'
+```
+
+The answer, and the list of keys, show the rules for each `data:rows` key, one entry per database and table. Keys cannot be edited. To change the rules, create a new key and revoke the old one.
+
+Creating a key is refused with `400` and one of these `message` values:
+
+| `message` | What to change |
+|-----------|----------------|
+| `data_rules_need_data_scope` | You sent `data` without the `data:rows` scope |
+| `data_rules_too_many` | More than 50 rules |
+| `data_rule_database_invalid` | A database name is not `*` or a valid database key |
+| `data_rule_tables_invalid` | A rule has no tables, more than 100, or a bad table name |
+| `data_rule_actions_invalid` | A rule has no actions, an unknown action, or more than four |
+| `data_rules_exceed_your_rights` | You put `insert`, `update`, or `delete` in a rule, but you cannot change data yourself. A workspace owner or admin always can |
+| `data_rules_not_allowed_for_kind` | Short-lived keys do not take `data` |
+
+#### What each route needs
+
+These are the routes under `/v1/tenant-data/tenants/{tenant}/databases`. A route that is not in the table is not allowed with `data:rows`. If a key has `mcp:read` or `mcp:write` too, those scopes allow what they allowed before, and the database rules add to that.
+
+| Route | The key needs |
+|-------|---------------|
+| `GET /` (list databases) | Any `data:rows` key. The answer lists only the databases the key has a rule for |
+| `GET /{db}`, `GET /{db}/api-contract`, `GET /{db}/schema/versions`, `GET /{db}/schema/versions/{n}` | A rule for that database. These show table and column names, not rows |
+| `GET /{db}/tables/{table}/rows`, `/count`, `/stream` | `read` on that table |
+| `POST /{db}/tables/{table}/rows` (add rows) | `insert` on that table. If the request can overwrite an existing row, the key also needs `update` (see below) |
+| `PATCH /{db}/tables/{table}/rows` | `update` on that table |
+| `DELETE /{db}/tables/{table}/rows` | `delete` on that table |
+| `POST /{db}/query` (SQL that only reads) | `read` on **every** table of the database, which means `"tables": ["*"]` |
+| Create a database, schema migrations and previews, MCP provisioning and bindings, SQL with `"read_only": false`, delete a database | Never with `data:rows`. These still need `mcp:write`, `tenant:settings:write`, or a workspace admin |
+
+Two rules need a closer look:
+
+- **SQL.** A query can join any table, so a key limited to some tables cannot use `POST /{db}/query`. Give the key `read` on `"tables": ["*"]` if it must run SQL.
+- **Overwrites.** An insert that may overwrite a row needs `update` as well as `insert`. That is an insert with `"on_duplicate": "upsert"` in the request, or into a table whose own rule is upsert. Without `update` the request is refused before anything is written.
+
+Photos in a `file` column are read back with `rows?expand=files` on a table the key may read. That needs no other scope.
+
+When a rule refuses a request, the answer is `403`:
+
+```json
+{
+  "error": "data_access_denied",
+  "message": "This key may not insert rows into shop.orders."
+}
+```
+
+The message names the action and the table the request asked for. A key that is missing a scope altogether gets the usual `403`.
+
+#### What `files:upload` allows
+
+A key with `files:upload` may call only these routes under `/v1/work/files`:
+
+- `POST /presign`
+- `PUT /upload`
+- `POST /confirm`
+- `POST /multipart/complete`
+- `POST /multipart/abort`
+
+Every other file route, such as listing, reading, downloading, changing, or deleting files, is refused unless the key also has `work:read` or `work:write`. The [Next.js store guide](/guides/nextjs-store-with-databases-and-files) shows an upload.
+
+#### What a database key never does
+
+- **It never does more than its owner.** A key's read rules work only while you still have the right to read databases, and its `insert`, `update`, and `delete` rules only while you have the right to change data. The check runs on every request, so a key shrinks as soon as your role does.
+- **`mcp:read` and `mcp:write` still reach every database.** Do not add them to a key that should be narrow. The Console warns you if you do.
+- **`workflow:run` can do whatever any workflow of the workspace does.** A workflow's database steps use the workflow's own database access, not the key's rules. A key that may start a workflow can therefore cause every change that workflow makes, even on tables the key's rules do not list. Treat `workflow:run` as the right to run all of your workflows.
+
+<Warning>
+  A database key is still a secret. Keep it in server code, never in a browser. A narrow key limits the damage if it leaks. It does not make a leak harmless.
+</Warning>
+
+#### Read the runs a key started
+
+A key with `workflow:run` or `mcp:execute` can start a run. It can also read the summary, context, events, decision, and snapshot of runs **it started itself**, with no `workflow:read` scope. AgentRuntime records which key started a run. You cannot set that yourself in the request.
+
+- `workflow:read` still reads every run of the workspace.
+- A run started by a different key, or by a person, answers `404` with `{"error": "run not found"}`, the same answer as a run that does not exist.
+- Lists of runs, and the live run stream, still need `workflow:read`.
 
 ### Use the token
 
