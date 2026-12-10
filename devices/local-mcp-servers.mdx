@@ -1,0 +1,57 @@
+---
+title: Local MCP servers with ar connect
+sidebarTitle: Local MCP servers
+description: Let workflows and agents use an MCP server on your own computer or Raspberry Pi, without a tunnel or an open port.
+---
+
+An MCP server that runs on your own machine, for example at `http://127.0.0.1:8000/mcp`, is normally out of AgentRuntime's reach. `ar connect` is a small program you run next to it. It keeps one outbound connection to AgentRuntime, the same kind a [device](/devices/overview) uses, and passes tool calls to your local server. You do not need a tunnel, a public address or an open port.
+
+<Warning>
+  `ar connect` is new. The command name, its flags and the config file format on this page are **to be confirmed** and may change before release.
+</Warning>
+
+## How it works
+
+1. In the Console, add an endpoint of the kind **Computer with MCP servers** and copy its secret. See [Connect a device](/devices/connect-a-device).
+2. On your machine, give `ar connect` the secret and the address of each local MCP server.
+3. When it connects, it describes each local server to AgentRuntime as a device of the type `mcp_server`.
+4. AgentRuntime registers each one as a workspace MCP server with an instance, owned by the person who added the endpoint, and reads its tools.
+5. Workflows and agents use it like any other [MCP instance](/integrations/mcp-instances). Each call travels over the connection to `ar connect`, which sends it to the local server and returns the answer.
+
+## Run it
+
+<Note>
+  To be confirmed: how you install `ar connect`, its exact command and flags, and the config file's format and field names.
+</Note>
+
+`ar connect` reads a config file that names:
+
+- the endpoint's secret (`are_ep_…`), shown once in the Console;
+- for each local MCP server: a key (lowercase letters, digits and `_`, starting with a letter), a display name, and its local address, such as `http://127.0.0.1:8000/mcp`.
+
+Start it and leave it running: it keeps the connection open, and the machine's servers are reachable only while it runs.
+
+Keep the config file private: it holds the endpoint's secret.
+
+## Use the server
+
+After the first connection, the server appears under **MCP** in the Console with the name you gave it. Its tools are read from the server itself, as for any MCP server. In a workflow, add an `mcp` step and choose its instance and tool. For an agent, add it under **Connectors**.
+
+AgentRuntime checks who may call the server before it forwards anything. Your login, API key or run token is never passed on to `ar connect` or to the local server.
+
+## Limits and behaviour
+
+| Topic | Behaviour |
+|-------|-----------|
+| While the machine is offline | Calls to its servers fail fast with `503`. Nothing is queued. |
+| Size of a request or answer | 64 KB for now. A larger request is refused with `413`. |
+| Servers per endpoint | Up to 32 |
+| Removing a server from the config | Its tools stop working. Its MCP server stays in the Console until you archive it. |
+| Commands on a Raspberry Pi | `ar connect` can also declare `device` resources with commands, events and state, so a Raspberry Pi can be both a device and an MCP host. |
+
+## Related
+
+- [Devices overview](/devices/overview)
+- [Connect a device](/devices/connect-a-device)
+- [Custom MCP servers](/integrations/custom-mcp-servers)
+- [MCP instances](/integrations/mcp-instances)

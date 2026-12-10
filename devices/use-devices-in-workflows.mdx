@@ -1,0 +1,193 @@
+---
+title: Use a device in a workflow and from an agent
+sidebarTitle: Use in workflows and agents
+description: Send device commands, read device state, and start workflows from device events with device triggers.
+---
+
+Workflows and agents reach devices through the built-in **Devices** MCP instance, which AgentRuntime sets up when you add your first endpoint. It has three tools:
+
+| Tool | What it does |
+|------|-------------|
+| `devices_list` | Lists the devices the caller may use, with each device's id, commands (and their input schemas), events, connection and when it last reported state |
+| `device_state` | Returns a device's connection and its last reported state |
+| `device_command` | Sends a command to a connected device and returns the device's answer |
+
+Device events go the other way: a **device trigger** starts a workflow when a device sends an event, comes online or goes offline.
+
+**Before you start:** the device is [connected](/devices/connect-a-device), and the workflow, agent or project that will use it has a [grant](/devices/overview#grants) on it. Without a grant only workspace admins can command it.
+
+## Send a command from a workflow
+
+Add an `mcp` step, choose the **Devices** instance, and choose the tool `device_command`:
+
+```json
+{
+  "id": "relay-on",
+  "type": "mcp",
+  "name": "Switch the relay on",
+  "instance_id": "YOUR_DEVICES_INSTANCE_ID",
+  "tool_name": "device_command",
+  "tool_args": {
+    "device_id": "res_…",
+    "command": "set_relay",
+    "args": { "on": true },
+    "idempotency_key": "relay-on-{{input.run_id}}"
+  },
+  "timeout_s": 30
+}
+```
+
+In Studio you pick the instance and tool from lists, and Studio fills in `instance_id`. Find the `device_id` (it starts with `res_`) with `devices_list`, or in a device trigger's payload.
+
+### `device_command` arguments
+
+| Argument | Required | Meaning |
+|----------|:--------:|---------|
+| `device_id` | ✓ | The device's id from `devices_list` |
+| `command` | ✓ | A command the device declares and an admin accepted |
+| `args` | | The command's arguments. They must pass the command's input schema; otherwise nothing is sent. Leave out for a command without arguments. |
+| `idempotency_key` | | Up to 200 characters. The same key for the same device names the same command, so a retry does not run it twice. |
+| `timeout_s` | | Seconds to wait for the device's answer: 10 by default, at most 60 |
+| `expires_in_s` | | Seconds the command stays valid: 60 by default, at most 3600. The device never runs a command after it expires. |
+
+Keep the step's own `timeout_s` longer than the command's `timeout_s`.
+
+### Outcomes
+
+The answer's `status` says what happened:
+
+| `status` | Meaning | What to do |
+|----------|---------|-----------|
+| `done` | The device ran the command. `result` holds what it returned. | Continue |
+| `failed` | The device answered that it failed (`error` says why, for example `expired`), or the device's live connection does not accept this command (`error_code`, for example `unknown_command`). | Read `error` and `error_code` |
+| `unknown` | The command was sent, but no answer came in time, or the connection dropped after sending. **The command may or may not have run.** | Check with `device_state`, or retry with the same `idempotency_key` |
+| `not_connected` | Every check passed, but the device is not connected. Nothing was sent. | Retry later. Commands are not queued for offline devices. |
+| `denied` | A permission or input check refused it: no grant, unknown command, arguments that fail the schema (`arg_errors` lists them), or a revoked endpoint. Nothing was sent. | Read `message` |
+| `approval_required` | The command is `final`, or the workspace's safe-action rules need approval. Nothing was sent. | See [Command classes](/devices/overview#command-classes) |
+
+Every status except `done` comes back as a tool error, with the `status` and a plain `message` in the answer.
+
+#### What `unknown` means
+
+`unknown` is not a failure. The device may have switched the relay a moment after AgentRuntime stopped waiting, or the connection may have dropped just after the command left. AgentRuntime cannot tell which.
+
+Two things make this safe:
+
+1. **Retry with the same `idempotency_key`.** The command keeps the same id, and the device library answers a repeated id with its first answer without running the command again.
+2. **Make commands idempotent on the device.** A command that *sets* a value (`on: true`) is harmless to run twice; one that *toggles* is not.
+
+Without an `idempotency_key`, each call is a new command and a retry can run it twice.
+
+## Read a device's state
+
+```json
+{
+  "id": "read-relay",
+  "type": "mcp",
+  "name": "Read the relay",
+  "instance_id": "YOUR_DEVICES_INSTANCE_ID",
+  "tool_name": "device_state",
+  "tool_args": { "device_id": "res_…" }
+}
+```
+
+The answer has `connectivity` (`online` or `offline`), `last_seen_at`, `reported_state` (the latest state the device reported, for example `{"relay": true}`) and `reported_at`. A device that has never reported has no `reported_state`. The caller needs a grant with **Read state**, unless it is a workspace admin.
+
+`device_state` reads the stored report. It does not ask the device, so it also works while the device is offline.
+
+## Use devices from an agent
+
+Give the agent the Devices tools: on the agent's page, add **Devices** under **Connectors**. See [Agents](/ai/agents). Then add a grant on each device the agent may use, with **Agent** as the subject.
+
+The agent calls `devices_list` to learn which devices it can use and which commands they take. Each command's input schema and description come with it, so the agent can build valid arguments. Write clear `description` texts in your firmware: they are what the agent reads.
+
+The same checks apply as for workflows: grants, accepted commands, input schemas and command classes. A `final` command answers `approval_required`.
+
+## Start a workflow from a device event
+
+A **device trigger** is a [connector trigger](/integrations/triggers#triggers-from-connected-apps) on the `devices` source. It needs no connection: devices are picked with filters.
+
+### Events
+
+| Event | When it fires |
+|-------|--------------|
+| `device_event` | A device sends one of the events it declares, such as a button press or a reading |
+| `device_connected` | The device's endpoint connects |
+| `device_disconnected` | The device's endpoint disconnects or stops answering |
+
+`device_connected` and `device_disconnected` fire once for each device of the endpoint.
+
+### Filters
+
+| Filter | Field | Matches |
+|--------|-------|---------|
+| **Only these devices** | `device_id` | One or more device ids |
+| **Only these events** | `event` | One or more event names, such as `button_pressed` (`device_event` only) |
+| **Only this endpoint** | `endpoint_id` | One endpoint id |
+
+An empty filter matches every device in the workspace.
+
+### Payload
+
+The event's fields become the run's `trigger_payload`, which steps read with `{{input.field_name}}`:
+
+| Field | Events | Meaning |
+|-------|--------|---------|
+| `device_id` | all | The device's id (`res_…`) |
+| `device_key` | all | The device's key on its endpoint, such as `relay1` |
+| `device_name` | all | The device's display name |
+| `endpoint_id` | all | The endpoint's id (`ep_…`) |
+| `occurred_at` | all | When AgentRuntime received the event (RFC 3339, UTC). Boards keep no clock, so this is not the device's own time. |
+| `event` | `device_event` | The event name, such as `button_pressed` |
+| `payload` | `device_event` | The event's payload as the device sent it, for example `{"count": 3}`. Read a field with `{{input.payload.count}}`. |
+| `connectivity` | `device_connected`, `device_disconnected` | `online` or `offline` |
+| `reported_version` | `device_connected` | The firmware version the device reported |
+| `reason` | `device_disconnected` | Why it went offline |
+
+A typical first step passes the device on: `"device_id": "{{input.device_id}}"` in a `device_command` or `device_state` step.
+
+### Duplicates
+
+Each event carries a key from the device. If the device sends the same event twice, for example after a reconnect, the second one starts no run. The [Arduino library](/devices/arduino-library#events) gives every event a unique key. Retries, **Activity** and **Replay** work as for other triggers. See [Retries and Replay](/integrations/triggers#retries-and-replay).
+
+### Create a device trigger
+
+In the Console, open the workflow in Workflow Studio, click **Setup**, then **Triggers**, and add a trigger that starts **In an app you connected**. Choose **Devices**, pick the event, and set the filters. See [External triggers](/workflows/external-triggers).
+
+With the API, name the `devices` source and leave out the connection:
+
+```json
+{
+  "workflow_id": "your-workflow-uuid",
+  "name": "Button pressed",
+  "kind": "connector",
+  "event": "device_event",
+  "source": { "server_id": "devices" },
+  "filter": { "device_id": ["res_…"], "event": ["button_pressed"] }
+}
+```
+
+`source.connection_id` may be left out or set to `"workspace"`; anything else is refused. `GET /v1/trigger-catalog` lists the `devices` source with its events and filter fields.
+
+The trigger runs as a person, like every trigger (see [Who a trigger runs as](/integrations/triggers#who-a-trigger-runs-as)). If the workflow then commands a device, that person's rights and the grants on the workflow decide whether it may.
+
+## Common problems
+
+| Problem | What to do |
+|---------|------------|
+| `denied` with `no_grant` | Add a grant on the device for the workflow, agent, project or person. Workspace admins need none. |
+| `denied` with `unknown_command` | The command is not accepted yet. A workspace admin approves it on the endpoint page under **Waiting for approval**. |
+| `failed` with `unknown_command` right after an approval | The device learns about the approval the next time it connects. Restart it, or wait for its next reconnect. |
+| `denied` with `invalid_args` | `arg_errors` says which argument fails the command's input schema |
+| `not_connected` | The device is offline. Check **Devices** in the Console. |
+| `unknown` | See [What unknown means](#what-unknown-means) |
+| `devices_list` is empty | The caller has no grant on any device, or no endpoint has connected yet |
+| A button press starts no run | Check the trigger's filters and **Activity**. Check the device's log for `rate_limited`: at most 10 events a second for each endpoint, bursts up to 50. |
+
+## Related
+
+- [Devices overview](/devices/overview)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Triggers](/integrations/triggers)
+- [Step types](/workflows/step-types)
+- [Agents](/ai/agents)
