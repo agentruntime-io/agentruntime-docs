@@ -1,0 +1,176 @@
+---
+title: Local MCP servers with agentruntime connect
+sidebarTitle: Local MCP servers
+description: Let workflows and agents use an MCP server or a program on your own computer or Raspberry Pi, without a tunnel or an open port.
+---
+
+An MCP server that runs on your own machine, for example at `http://127.0.0.1:8000/mcp`, is normally out of AgentRuntime's reach. `agentruntime connect` keeps one outbound connection from your computer to AgentRuntime, the same kind a [device](/devices/overview) uses, and passes tool calls to your local server. It can also run local programs as device commands, which covers a Raspberry Pi with sensors or relays. You do not need a tunnel, a public address or an open port, so a machine behind a home router works.
+
+`connect` is a command of the AgentRuntime CLI. The CLI installs as `agentruntime`, with the short alias `agent`, so `agent connect` works too.
+
+<Note>
+  `agentruntime connect` comes in the next CLI release. Until then, the CLI you install does not have it.
+</Note>
+
+## Install the CLI
+
+<Tabs>
+  <Tab title="Windows (PowerShell)">
+    ```powershell
+    irm https://github.com/agentruntime-io/agentruntime-cli/releases/latest/download/install.ps1 | iex
+    ```
+  </Tab>
+  <Tab title="macOS and Linux">
+    ```bash
+    curl -fsSL https://github.com/agentruntime-io/agentruntime-cli/releases/latest/download/install.sh | sh
+    ```
+  </Tab>
+</Tabs>
+
+The installer needs no admin rights and checks a SHA-256 checksum. If you already have the CLI, run `agentruntime upgrade` to get `connect`. It runs on Windows, macOS and Linux, on amd64 and arm64.
+
+## How it works
+
+1. In the Console, add an endpoint of the kind **Computer with MCP servers** and copy its secret. See [Connect a device](/devices/connect-a-device).
+2. Write a config file that names your local MCP servers and, if you want, device commands.
+3. Run `agentruntime connect`. It describes each local server to AgentRuntime as a device of the type `mcp_server`, and each device with its commands and events.
+4. AgentRuntime registers each local server as a workspace MCP server with an instance, owned by the person who added the endpoint, and reads its tools when the computer first comes online.
+5. Workflows and agents use it like any other [MCP instance](/integrations/mcp-instances). Each call travels over the connection to `agentruntime connect`, which sends it to the local server and returns the answer.
+
+## The config file
+
+The config is a JSON file. By default `connect` reads `connect.json` in the `agentruntime` folder of your user config directory; use `--config` to name another file. Unknown fields are refused, so a typo is reported.
+
+| System | Default config file |
+|--------|--------------------|
+| Windows | `%AppData%\agentruntime\connect.json` |
+| macOS | `~/Library/Application Support/agentruntime/connect.json` |
+| Linux | `$XDG_CONFIG_HOME/agentruntime/connect.json`, or `~/.config/agentruntime/connect.json` when `XDG_CONFIG_HOME` is not set |
+
+```json
+{
+  "key_env": "AGENTRUNTIME_EDGE_KEY",
+  "mcp_servers": [
+    {
+      "key": "files",
+      "name": "Local files",
+      "url": "http://127.0.0.1:8000/mcp",
+      "headers_env": { "Authorization": "LOCAL_MCP_AUTH" }
+    }
+  ],
+  "devices": [
+    {
+      "key": "pi",
+      "name": "Raspberry Pi",
+      "commands": {
+        "set_led": {
+          "class": "undoable",
+          "run": ["python3", "led.py"],
+          "timeout": "10s",
+          "input_schema": {
+            "type": "object",
+            "properties": { "on": { "type": "boolean" } },
+            "required": ["on"]
+          }
+        }
+      },
+      "events": { "motion": {} },
+      "source": { "run": ["python3", "watch_motion.py"] }
+    }
+  ]
+}
+```
+
+### The endpoint secret
+
+The secret is never a command-line flag. The config names where it comes from, using exactly one of:
+
+| Field | Where the secret is |
+|-------|--------------------|
+| `key_env` | An environment variable. `AGENTRUNTIME_EDGE_KEY` when the config names no source. |
+| `key_file` | A file that holds only the secret. A relative path is relative to the config file. |
+| `key` | In the config file itself. Keep that file private. |
+
+`connect` sends the secret only in the `Authorization` header to AgentRuntime, never logs it, and does not pass its environment variable on to programs it starts.
+
+### Local MCP servers
+
+Each entry in `mcp_servers` is one local MCP server that speaks MCP over HTTP:
+
+| Field | Meaning |
+|-------|---------|
+| `key` | Its name on this endpoint: lowercase letters, digits and `_`, starting with a letter |
+| `name` | The name the Console shows |
+| `url` | The local address, for example `http://127.0.0.1:8000/mcp`. Only its scheme, host and path are sent to AgentRuntime; a user name, password or query string never leaves your machine. |
+| `headers` | Headers sent to the local server on every request, for the local server's own credentials |
+| `headers_env` | The same, with each header's value read from an environment variable, so a secret need not sit in the file |
+| `timeout` | How long to wait for the local server, for example `"60s"`. 115 seconds by default. |
+
+### Device commands
+
+Each entry in `devices` is one device, with the same names and rules as in the [capability document](/devices/compatibility-and-porting#the-protocol): `key`, `name`, `commands`, `events` and `state_schema`.
+
+A command runs a local program:
+
+| Field | Meaning |
+|-------|---------|
+| `run` | The program and its arguments, as a list. It runs **without a shell**. |
+| `dir` | The folder to run it in. Relative to the config file. |
+| `timeout` | How long it may run: 30 seconds by default, at most 10 minutes |
+| `class` | `read_only`, `undoable` or `final`. Missing means `final`. See [Command classes](/devices/overview#command-classes). |
+| `input_schema` | A JSON Schema for the arguments |
+| `description` | Text that agents read to decide when to use the command |
+
+The program gets the command's arguments as JSON on standard input. A JSON object on standard output is the result. Other output is returned as `{"output": "…"}`. A non-zero exit fails the command; print `{"error": "…"}` to name the error, otherwise the exit status and the last line of standard error are returned.
+
+Commands of one device run one at a time, in the order they arrive. Like the [Arduino library](/devices/arduino-library#commands), `connect` answers a repeated command id with the first answer without running the program again, refuses a command that has expired, and refuses a command that is not accepted yet.
+
+### Events and state
+
+A device can have a `source` program that keeps running and prints one JSON object per line:
+
+- an event: `{"event": "motion", "key": "m-17", "payload": {}}`. An event without a `key` gets a random one.
+- a state report: `{"state": {"relay": true}}`
+
+`connect` keeps events and state within the [limits](/devices/arduino-library#limits), holds events for up to a minute while it reconnects, and sends the last state again after every reconnect. A device trigger can then [start a workflow](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event) from the event.
+
+## Run it
+
+```bash
+agentruntime connect --check                  # check the config and print what it will describe
+agentruntime connect                          # use the default config
+agentruntime connect --config ./edge.json -v  # another config, and log every message type
+```
+
+| Flag | Meaning |
+|------|---------|
+| `--config`, `-c` | The config file |
+| `--check` | Check the config and print the capability document, without connecting |
+| `--verbose`, `-v` | Log every message type. Payloads and the secret are never logged. |
+
+When it connects, it prints what AgentRuntime accepted. New or changed commands wait for a workspace admin's approval on the **Devices** page and are refused until then; a local MCP server that is not accepted is not reachable. Leave it running: the machine's servers and commands are reachable only while it runs.
+
+`connect` reconnects on its own with the same backoff as the [Arduino library](/devices/arduino-library#connection-and-reconnects). If the endpoint is revoked, it stops and exits with an error. Add a new endpoint in the Console and put its secret in the config.
+
+## Use the server
+
+After the first connection, the server appears under **MCP** in the Console with the name you gave it, and its tools are read from the server itself. In a workflow, add an `mcp` step and choose its instance and tool. For an agent, add it under **Connectors**.
+
+AgentRuntime checks who may call the server before it forwards anything. Your login, API key or run token is never passed on to `connect` or to the local server; the local server gets only the headers in your config.
+
+## Limits and behaviour
+
+| Topic | Behaviour |
+|-------|-----------|
+| While the machine is offline | Calls to its servers fail fast with `503`. Nothing is queued. |
+| Size of a request or an answer | 64 KB. A larger request is refused with `413`. A larger answer fails: the caller gets a `502` with an error naming the 64 KB limit. A local server with a very long tool list can hit this on `tools/list`. |
+| Calls at once | Up to 16 MCP calls at a time for each connection |
+| Servers and devices per endpoint | Up to 32 in all |
+| Removing a server from the config | Its tools stop working. Its MCP server stays in the Console until you archive it. |
+
+## Related
+
+- [Devices overview](/devices/overview)
+- [Connect a device](/devices/connect-a-device)
+- [Custom MCP servers](/integrations/custom-mcp-servers)
+- [MCP instances](/integrations/mcp-instances)

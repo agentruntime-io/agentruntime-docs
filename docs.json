@@ -180,6 +180,19 @@
         ]
       },
       {
+        "group": "Devices",
+        "icon": "cpu",
+        "expanded": false,
+        "pages": [
+          "devices/overview",
+          "devices/connect-a-device",
+          "devices/arduino-library",
+          "devices/use-devices-in-workflows",
+          "devices/local-mcp-servers",
+          "devices/compatibility-and-porting"
+        ]
+      },
+      {
         "group": "Connectors",
         "icon": "unplug",
         "expanded": false,
