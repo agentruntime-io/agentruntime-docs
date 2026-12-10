@@ -1,0 +1,193 @@
+---
+title: Email replies into a ticket
+description: Let customers answer your support emails and have each reply land on the right ticket, with a reference in the subject that cannot be guessed.
+---
+
+This guide is for teams that answer customers by email and keep tickets in a database. It takes about 30 minutes once your Resend receiving domain is set up.
+
+You send a customer an email about their ticket. They hit **Reply**. The reply arrives at an address on your own domain, starts a workflow, and is added to the ticket, which moves to **customer replied**. A reply that matches no ticket opens a new one.
+
+```mermaid
+sequenceDiagram
+  participant S as Your team
+  participant R as Resend (your account)
+  participant C as Customer
+  participant W as Workflow
+  S->>C: Email "[T-1042-k7q2] Your order", Reply-To support@reply.yourdomain.com
+  C->>R: Reply to support@reply.yourdomain.com
+  R->>W: Resend: An email arrives
+  W->>W: Read T-1042-k7q2, load ticket 1042, check code and sender
+  W->>S: Message added, status "customer replied"
+```
+
+**Outcome:** customer replies reach the ticket they belong to, and nobody copies emails by hand.
+
+## Prerequisites
+
+- A Resend account with **receiving** turned on for a subdomain such as `reply.yourdomain.com`, and a **full-access** API key. See [Receive email](/connectors/resend#receive-email).
+- A [Resend connection](/connectors/resend#connect-in-agentruntime) and an active **resend** MCP instance using it.
+- A [Postgres connection](/connectors/postgres) and an active **postgres** MCP instance (or any other place you keep tickets).
+- The **project_contributor** role or higher.
+
+## Connectors to install
+
+| Adapter | Purpose |
+|---------|---------|
+| [resend](/connectors/resend) | Receive the reply (the trigger) and send email (`resend_send_email`) |
+| [postgres](/connectors/postgres) | Read and update tickets (`postgres_query`, `postgres_exec`) |
+
+## 1. Create the tables
+
+Each ticket gets a short random code next to its number. The code is what makes the reference safe: with a bare `T-1042`, anyone who guesses a number could write into another customer's ticket.
+
+```sql
+CREATE TABLE support_tickets (
+  id             bigserial PRIMARY KEY,
+  ref_code       text NOT NULL,              -- 4 to 6 random letters and digits, made when the ticket is opened
+  customer_email text NOT NULL,              -- lower case
+  subject        text NOT NULL,
+  status         text NOT NULL DEFAULT 'open',
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE support_ticket_messages (
+  id         bigserial PRIMARY KEY,
+  ticket_id  bigint NOT NULL REFERENCES support_tickets (id),
+  message_id text UNIQUE,                    -- the email's Message-ID: a repeat is ignored
+  from_email text NOT NULL,
+  body       text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+## 2. Send emails customers can answer
+
+Wherever your team writes to a customer, put the reference in the subject and point **Reply-To** at your receiving address. With `resend_send_email`:
+
+```json
+{
+  "id": "email-customer",
+  "type": "mcp",
+  "name": "Email the customer",
+  "instance_id": "REPLACE_RESEND_INSTANCE",
+  "tool_name": "resend_send_email",
+  "tool_args": {
+    "to": ["{{input.customer_email}}"],
+    "subject": "[T-{{input.ticket_id}}-{{input.ref_code}}] {{input.subject}}",
+    "text": "{{input.reply_text}}",
+    "reply_to": ["support@reply.yourdomain.com"]
+  },
+  "timeout_s": 30
+}
+```
+
+Mail clients keep the subject when someone replies (adding `Re:`), so the reference comes back with the answer.
+
+## 3. Build the reply workflow
+
+Create a workflow named **Support email reply** with four steps.
+
+### Read the reference (lua)
+
+```json
+{
+  "id": "parse",
+  "type": "lua",
+  "name": "Read the ticket reference",
+  "script": "local id, code = string.match(input.subject or '', 'T%-(%d+)%-(%w+)')\nreturn {\n  found = id ~= nil,\n  ticket_id = tonumber(id or '0'),\n  code = code or '',\n  from = string.lower(input.from or ''),\n  body = input.text or '',\n  message_id = input.message_id or ''\n}",
+  "timeout_s": 5
+}
+```
+
+### Load the ticket (mcp)
+
+```json
+{
+  "id": "load-ticket",
+  "type": "mcp",
+  "name": "Load the ticket",
+  "instance_id": "REPLACE_POSTGRES_INSTANCE",
+  "tool_name": "postgres_query",
+  "tool_args": {
+    "sql": "SELECT id, customer_email FROM support_tickets WHERE id = $1 AND ref_code = $2",
+    "args": ["{{steps.parse.result.ticket_id}}", "{{steps.parse.result.code}}"]
+  },
+  "depends_on": ["parse"],
+  "timeout_s": 30
+}
+```
+
+The query checks the code together with the number, so a guessed number finds nothing.
+
+### Decide (lua)
+
+The reply is added only when the code matched **and** the email comes from the ticket's customer.
+
+```json
+{
+  "id": "decide",
+  "type": "lua",
+  "name": "Match ticket and sender",
+  "script": "local rows = steps['load-ticket'].result.rows or {}\nlocal t = rows[1]\nlocal p = steps.parse.result\nlocal match = t ~= nil and string.lower(t.customer_email) == p.from\nreturn { append = match, new_ticket = not match }",
+  "depends_on": ["load-ticket"],
+  "timeout_s": 5
+}
+```
+
+### Add the reply (mcp)
+
+```json
+{
+  "id": "add-reply",
+  "type": "mcp",
+  "name": "Add the reply to the ticket",
+  "instance_id": "REPLACE_POSTGRES_INSTANCE",
+  "tool_name": "postgres_exec",
+  "tool_args": {
+    "sql": "WITH m AS (INSERT INTO support_ticket_messages (ticket_id, message_id, from_email, body) VALUES ($1, NULLIF($2, ''), $3, $4) ON CONFLICT (message_id) DO NOTHING RETURNING ticket_id) UPDATE support_tickets SET status = 'customer replied' WHERE id IN (SELECT ticket_id FROM m)",
+    "args": [
+      "{{steps.parse.result.ticket_id}}",
+      "{{steps.parse.result.message_id}}",
+      "{{steps.parse.result.from}}",
+      "{{steps.parse.result.body}}"
+    ]
+  },
+  "depends_on": ["decide"],
+  "skip_when": "{{steps.decide.result.append == false}}",
+  "timeout_s": 30
+}
+```
+
+`ON CONFLICT (message_id) DO NOTHING` makes a repeat of the same email harmless. For an email that matched no ticket, add a step with `"skip_when": "{{steps.decide.result.new_ticket == false}}"` that opens a ticket instead, and, if you like, one that tells your team (for example with `resend_send_email` to your support inbox).
+
+## 4. Add the trigger
+
+<Steps>
+  <Step title="Choose the event">
+    In the workflow, open **Setup → Triggers**, click **Add a trigger**, choose **In an app you connected** and your Resend connection, and tick **An email arrives**.
+  </Step>
+  <Step title="Filter on your address">
+    Add the filter **To this address** with `support@reply.yourdomain.com`. Other addresses on the domain then start other workflows, or none.
+  </Step>
+  <Step title="Create and test">
+    Click **Create trigger**. Open it in **Runs → Triggers** and click **Test**: a sample reply runs through the workflow (a real run). Then answer one of your own emails from a mail client and watch the reply appear in **Activity** and on the ticket.
+  </Step>
+</Steps>
+
+**What you should see:** the reply in `support_ticket_messages` and the ticket's status **customer replied**.
+
+## Things to know
+
+- **Out-of-office replies and bounces** never reach this workflow: they go to the separate event **An automatic email arrives**, which is off unless you tick it.
+- **Forged senders.** The sender check above is enough here because the reference code also has to match. For anything that changes an order or shows account data, also require `{{input.auth.dmarc}}` to be `pass`. See [Receive email](/connectors/resend#receive-email).
+- **Answering automatically.** If a workflow replies without a person, send the answer with `reply_to` set to the receiving address and `headers` `{"Auto-Submitted": "auto-replied", "In-Reply-To": "{{input.message_id}}"}` so it threads and other systems do not answer it. See [Replying](/connectors/resend#replying).
+- **Attachments** stay in Resend. Fetch one with `resend_get_received_email_attachment` using its `attachment_id`; the download link lasts one hour.
+- **A mail client dropped the reference.** Match `{{input.references}}` against the `message_id` values you stored for the customer's earlier emails before opening a new ticket.
+
+## Related
+
+- [Resend connector](/connectors/resend)
+- [External triggers](/workflows/external-triggers)
+- [Triggers](/integrations/triggers#triggers-from-connected-apps)
+- [Postgres connector](/connectors/postgres)
+- [Lua scripts](/workflows/lua)
