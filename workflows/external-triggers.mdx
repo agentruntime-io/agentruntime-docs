@@ -91,11 +91,11 @@ For workflows that serve many Embedded Connect customers, a workspace admin can 
 
 ## In an app you connected
 
-Choose a connected app, for example **Telegram, @mybot**. Today this covers Telegram, GitHub, Fathom, payments.lk and WhatsApp. Tick the events you want under **Start it when**. Each app also offers its own filters, such as one chat or one repository.
+Choose a connected app, for example **Telegram, @mybot**. Today this covers Telegram, GitHub, Fathom, payments.lk, Resend (email arriving on your own domain) and WhatsApp. Tick the events you want under **Start it when**. Each app also offers its own filters, such as one chat or one repository.
 
 How the app learns where to send events depends on the app:
 
-- **Telegram, GitHub and Fathom:** AgentRuntime registers the webhook for you. There is nothing to copy.
+- **Telegram, GitHub, Fathom and Resend:** AgentRuntime registers the webhook for you. There is nothing to copy. For Resend, see [Receive email](/connectors/resend#receive-email) for the domain setup and the key it needs.
 - **payments.lk:** a dialog called **One more step at the provider** shows a URL and steps to paste into the provider's dashboard.
 - **WhatsApp:** nothing to set up. Messages reach the trigger through your connection. Under **Conversation**, **Remember each contact** keeps one conversation per contact, and **Pause when a person replies (minutes)** holds a contact's messages from the workflow after you answer from the WhatsApp Business app. Empty means 30 minutes; 0 turns it off.
 
@@ -172,7 +172,7 @@ An event in **Activity** has one of these statuses:
 | **Waiting**, **Starting** | The event was accepted and the run is about to start |
 | **Started** | A run started. Click **Open run**. |
 | **Failed, will retry** | The start did not work this time. AgentRuntime tries again. |
-| **Blocked** | The start was refused, for example because the person it runs as lost access, or the workspace is out of credits. The row says why. |
+| **Blocked** | The start was refused, for example because the person it runs as lost access, the workspace is out of credits, or the connection received more events than its [event cap](/integrations/triggers#event-cap) (rate limited). The row says why. |
 | **Held for a person** | A person replied to this contact, so the workflow waits (WhatsApp and phone) |
 | **Gave up** | Every try failed. You can **Replay** the event while it is still stored. |
 

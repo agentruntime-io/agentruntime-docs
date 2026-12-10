@@ -223,7 +223,7 @@ The **Trigger created** dialog shows this URL for a trigger in this mode. The ru
 
 ## Triggers from connected apps
 
-A trigger can listen to events in an app you connected. Today this covers Telegram, GitHub, Fathom, payments.lk and WhatsApp. Events from your own boards and computers use [device triggers](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event), which need no connection. In the form, each connection is its own choice, such as **Telegram, @mybot**. An app you have not connected yet is listed under **Connect an app to use more**.
+A trigger can listen to events in an app you connected. Today this covers Telegram, GitHub, Fathom, payments.lk, Resend (email arriving on your own domain, see [Receive email](/connectors/resend#receive-email)) and WhatsApp. Events from your own boards and computers use [device triggers](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event), which need no connection. In the form, each connection is its own choice, such as **Telegram, @mybot**. An app you have not connected yet is listed under **Connect an app to use more**.
 
 - Each trigger watches one event of that app. If you tick several events in the form, the Console creates one trigger for each.
 - **Filters** narrow the trigger to the events you care about, for example one Telegram chat. An empty filter matches every event of that type.
@@ -233,7 +233,7 @@ How the app learns the address depends on the app:
 
 | App | What happens |
 |-----|--------------|
-| Telegram, GitHub, Fathom | AgentRuntime registers the webhook with the app for you. There is nothing to copy. |
+| Telegram, GitHub, Fathom, Resend | AgentRuntime registers the webhook with the app for you. There is nothing to copy. |
 | payments.lk | A dialog called **One more step at the provider** shows a URL and the steps to paste it into the provider's dashboard. The trigger waits until the provider starts sending events to that URL. |
 | WhatsApp | Nothing to do. Messages reach the trigger through your connection, matched by your business phone number. |
 
@@ -255,6 +255,22 @@ Create one with the API by naming the app and the connection, using the exact ev
 ```
 
 For WhatsApp triggers, the **Conversation** options decide whether each contact gets one ongoing conversation. See the [WhatsApp connector](/connectors/whatsapp).
+
+### Event cap
+
+Each connection has an event cap: by default it takes up to **60 events a minute** that match one of its triggers. It is a safety net against floods and loops (for example two systems answering each other's email), not a quota. Events over the cap are still kept. Their rows in **Activity** show **Blocked** with the reason rate limited, and you can **Replay** them. Once a minute passes with fewer events, new events start runs again. Events no trigger matches do not count.
+
+The cap belongs to the connection, so it is shared by every trigger on that connection. A workspace can set its own value when it creates or changes a trigger, with `events_per_minute` (a whole number up to the maximum, or `null` to go back to the default):
+
+```json
+{ "events_per_minute": 300 }
+```
+
+Send it in `PATCH /v1/triggers/{id}` or with the other fields of `POST /v1/triggers`. The trigger's `event_cap` shows the cap in effect, whether it is the default, and the most you can set:
+
+```json
+{ "event_cap": { "events_per_minute": 300, "is_default": false, "default": 60, "max": 600 } }
+```
 
 ## Who a trigger runs as
 
