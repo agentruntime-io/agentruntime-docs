@@ -1,0 +1,137 @@
+---
+title: Devices overview
+sidebarTitle: Overview
+description: Connect boards, computers and gateways to AgentRuntime, so workflows and agents can command them and their events start workflows.
+---
+
+**Devices** lets real hardware take part in your workflows. A board such as an ESP32 keeps one outbound connection to AgentRuntime. Workflows and agents send it commands, read its last reported state, and its events start workflows. You do not need a tunnel, an MQTT broker or an open port on your network.
+
+This page explains the parts and who can do what. To set one up, follow these pages in order:
+
+<CardGroup cols={2}>
+  <Card title="Connect a device" icon="plug" href="/devices/connect-a-device">
+    Add an endpoint in the Console and get its secret.
+  </Card>
+  <Card title="Write firmware" icon="cpu" href="/devices/arduino-library">
+    Use the Arduino library on an ESP32.
+  </Card>
+  <Card title="Use a device in a workflow" icon="workflow" href="/devices/use-devices-in-workflows">
+    Send commands, read state, and start workflows from device events.
+  </Card>
+  <Card title="Local MCP servers" icon="server" href="/devices/local-mcp-servers">
+    Use an MCP server on your own computer without a tunnel.
+  </Card>
+</CardGroup>
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Your network
+    D[ESP32 or other board]
+  end
+  D -- "one outbound WebSocket over TLS" --> R[router.agentruntime.io]
+  R --> W[Workflows and agents]
+  W -- "device_command" --> R
+  R -- "device events" --> T[Device triggers]
+  T --> W
+```
+
+1. You add an **endpoint** in the Console and copy its secret into the device.
+2. The device connects to `wss://router.agentruntime.io/v1/edge/connect` and describes itself: its devices, their commands, events and state.
+3. Workflows and agents use the built-in `devices` tools: `devices_list`, `device_state` and `device_command`.
+4. When the device sends an event, such as a button press, a **device trigger** can start a workflow.
+
+## The parts
+
+| Term | What it is |
+|------|-----------|
+| **Endpoint** | One thing that connects to AgentRuntime: a board, a computer or a gateway. It has one secret. The Console lists endpoints on the **Devices** page. |
+| **Device** | Something an endpoint offers that workflows can use, such as a relay or a sensor. One ESP32 is usually one endpoint with one device. A Raspberry Pi or a gateway can offer several. The API calls a device a **resource**. |
+| **Capability document** | The device's own description of what it can do: its **commands** (each with an input schema and a class), its **events** (each with a payload schema) and the shape of its **state**. The endpoint sends it every time it connects. |
+| **Command class** | How risky a command is: `read_only`, `undoable` or `final`. A command with no class counts as `final`, the strictest. See [Command classes](#command-classes). |
+| **Approval** | A workspace admin's yes for a new or changed command, given in the Console. See [Approval of capability changes](#approval-of-capability-changes). |
+| **Grant** | Permission for a workflow, agent, project or person to use one device. See [Grants](#grants). |
+
+An endpoint has one of three kinds, which you choose when you add it: **Device** (a board), **Computer with MCP servers** (a computer that shares [local MCP servers](/devices/local-mcp-servers)) or **Edge runtime**.
+
+## Command classes
+
+Each command in the capability document declares a class. The class decides whether the command can run without a person's approval:
+
+| Class | Meaning | Runs without approval |
+|-------|---------|:---------------------:|
+| `read_only` | Reads something and changes nothing | ✓ |
+| `undoable` | Changes something that can be changed back, such as switching a relay | ✓ |
+| `final` | Cannot be undone, such as dispensing or unlocking | |
+
+A `final` command answers `approval_required` and is not sent to the device. Running it after an approval is not available yet. Declare commands that workflows should run on their own as `read_only` or `undoable`.
+
+Workspace settings can make device commands stricter, never looser. For example, adding `device_command` to **Tools that need two people** in [Settings → Safe actions](/platform/settings#safe-actions) makes every device command need a second person. An agent's own safe-action rules can also tighten it.
+
+## Approval of capability changes
+
+The first time an endpoint connects, everything it describes is accepted. After that, AgentRuntime compares each new description with the accepted one:
+
+| Change | What happens |
+|--------|-------------|
+| A new command | Waits for approval. Until then it cannot be used. |
+| A changed command (description, input schema, or a looser class) | Waits for approval. The old version stays in force. |
+| A command whose class only got stricter | Accepted at once |
+| A removed command | Removed at once |
+| New or changed events, state schema or name | Accepted at once, because they give agents no new power |
+| A device the endpoint no longer describes | Marked **Removed**, and its commands stop working at once |
+
+The Console shows a **to review** badge next to the endpoint. A workspace admin opens the endpoint and clicks **Approve** or **Reject** under **Waiting for approval**. Rejecting keeps the accepted version; if the device describes the change again, it waits again.
+
+A device learns about a newly approved command the next time it connects. Until then, a call to that command answers `failed` with the code `unknown_command`.
+
+## Grants
+
+By default only workspace admins can command a device or read its state. To let anyone else use it, a workspace admin adds a **grant** on the device. A grant names one subject and what it allows:
+
+| Subject | Who it covers |
+|---------|--------------|
+| **Workflow** | Runs of that workflow |
+| **Agent** | That agent, in chats and in workflow runs |
+| **Project** | Every workflow, agent and person working in that project |
+| **Person** | One member of the workspace |
+
+| Allows | Meaning |
+|--------|---------|
+| **Read state** | `device_state` returns the device's last reported state |
+| **All commands, including ones added later** | Every accepted command |
+| **Command** `name` | One command. You can name a command the device has not described yet. |
+
+Grants are on the device's card on the endpoint page, under **Access**. Click **Add grant**, choose **Who**, enter the id, tick what it allows, and click **Save grant**. Saving a grant for a subject that already has one replaces what it allows.
+
+`devices_list` shows each caller only the devices a grant lets them see, with only the commands their grants allow.
+
+## Who can do what
+
+| What | Who |
+|------|-----|
+| Open **Devices**, list endpoints and devices, see capabilities | `project_viewer` and up, and workspace owners and admins. People who are not workspace admins see only the devices a grant names them on. |
+| Command a device | `project_contributor` and up, **and** a grant on that device. Workspace owners and admins need no grant. |
+| Read a device's state | A grant with **Read state**, or a workspace owner or admin |
+| Add, rotate and revoke endpoints, approve or reject changes, manage grants | Workspace owners and admins (`tenant_admin`) only |
+
+A workflow run or an agent acts with the rights of the person it runs as, plus the grants on its workflow, agent and project. A run for an [Embedded Connect](/integrations/embedded-connect) end user gets neither the workspace-admin exception nor that member's personal grants: only grants on its workflow, agent or project count.
+
+API keys need the scopes `edge:read` (see), `edge:command` (command, still subject to grants) or `edge:write` (manage). A key can never do more than its owner's role allows. See [API authentication](/api/authentication).
+
+## What it does not do yet
+
+- **No queue for offline devices.** A command to a device that is not connected answers `not_connected` and is not kept for later.
+- **No approval flow for `final` commands.** They answer `approval_required`.
+- **No desired state.** `device_state` returns what the device last reported. You cannot set a target state for the device to catch up with.
+- **No full command history.** Each call returns its own outcome.
+- **Secrets, not certificates.** Each endpoint has one secret. Per-device certificates, secure enrolment and over-the-air updates are not available.
+
+## Related
+
+- [Connect a device](/devices/connect-a-device)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Device compatibility and porting](/devices/compatibility-and-porting)
+- [Roles and permissions](/platform/roles-permissions)

@@ -1,0 +1,107 @@
+---
+title: Connect a device
+description: Add an endpoint in the Console, copy its one-time secret into the device, and rotate or revoke the secret later.
+---
+
+Every board, computer or gateway that connects to AgentRuntime is an **endpoint** with its own secret. This page shows how to add one, what the secret looks like, and how to rotate or revoke it. For the terms, see the [Devices overview](/devices/overview).
+
+**What you need:** the workspace **Admin** or **Owner** role (`tenant_admin`). Other members can open **Devices** but cannot add endpoints.
+
+## Add an endpoint
+
+<Steps>
+  <Step title="Open Devices">
+    In the [Console](https://console.agentruntime.io), click **Devices** in the sidebar.
+  </Step>
+  <Step title="Add the endpoint">
+    Click **Add endpoint**. Enter a **Name**, for example `Living room ESP32`, and choose a **Kind**: **Device** for a board, **Computer with MCP servers** for a computer that shares [local MCP servers](/devices/local-mcp-servers), or **Edge runtime**. Click **Add endpoint**.
+  </Step>
+  <Step title="Copy the secret">
+    A dialog shows the **Secret** and **Firmware** lines to paste into your sketch or config. Click **Copy** or **Copy lines**. The secret is shown only this once.
+  </Step>
+  <Step title="Close the dialog">
+    Click **Done, I saved the secret**. The dialog closes only through this button, so a stray click cannot throw the secret away.
+  </Step>
+  <Step title="Put the secret in the device">
+    Pass the secret to the device library, for example `edge.begin(secret)` in the [Arduino library](/devices/arduino-library), and start the device.
+  </Step>
+</Steps>
+
+**What you should see:** the endpoint in the list with the status **Active**. Its **Connection** column shows **Offline** until the device connects, then **Online** within a few seconds. Once connected, the endpoint page lists the devices it described, with their commands and events.
+
+<Warning>
+  Treat the secret like a password. Keep it out of source control and out of public Wokwi projects. If it leaks, [rotate it](#rotate-the-secret).
+</Warning>
+
+### The secret
+
+A secret looks like `are_ep_…_…`: the prefix `are_`, the endpoint id, and a long random part. AgentRuntime stores only a hash of it, so nobody can show it to you again. The endpoint page shows a short hint, the first characters of the random part, so you can tell which secret a device has.
+
+The device sends the secret in the `Authorization: Bearer …` header when it connects, never in the address, so it does not end up in logs.
+
+### Add an endpoint with the API
+
+```bash
+curl -X POST "$AR_API/v1/edge/endpoints" \
+  -H "Authorization: Bearer $AR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Living room ESP32", "kind": "device"}'
+```
+
+`kind` is `device` (the default), `mcp_host` (a computer with MCP servers) or `edge_runtime`. The answer has the `endpoint` and its `secret`, shown this once. The key needs the `edge:write` scope. The [Platform MCP](/api/platform-mcp) has the same actions as `edge_endpoints_create`, `edge_endpoints_rotate` and `edge_endpoints_revoke`.
+
+When you add the first endpoint, AgentRuntime also sets up the workspace's **Devices** MCP instance, which workflows and agents use to reach devices. See [Use a device in a workflow](/devices/use-devices-in-workflows).
+
+## Online and offline
+
+| Column | What it shows |
+|--------|--------------|
+| **Status** | **Active**, or **Revoked** after you revoke it |
+| **Connection** | **Online** while the device is connected, else **Offline** |
+| **Last seen** | When the device was last connected. **Never** before its first connection. While a device stays connected this updates about once a minute. |
+| **Devices** | How many devices the endpoint describes |
+
+AgentRuntime sends the device a ping every 30 seconds. A device that stops answering is marked **Offline**. The endpoint page also shows the firmware version the device reported when it connected.
+
+An endpoint can have one connection at a time. If a second connection signs in with the same secret, for example a second board flashed with the same sketch, it replaces the first, and the first is closed with the reason `replaced`. Give every board its own endpoint.
+
+When a device comes online or goes offline, a [device trigger](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event) can start a workflow.
+
+## Rotate the secret
+
+Rotate when a secret may have leaked, or when you lost it.
+
+1. Open the endpoint on the **Devices** page.
+2. Click **Rotate secret**, then **Rotate secret** in the confirmation.
+3. Copy the **New secret** and click **Done, I saved the secret**.
+4. Put the new secret in the device.
+
+The old secret stops working at once, and a connected device is disconnected with the reason `rotated`. There is no grace period, so the device stays offline until it has the new secret.
+
+## Revoke an endpoint
+
+Revoke an endpoint you no longer use, or one that was lost or stolen.
+
+1. Open the endpoint on the **Devices** page.
+2. Click **Revoke**, then **Revoke** in the confirmation.
+
+Its secret stops working, a connected device is disconnected with the reason `revoked`, and commands to its devices are refused. A revoked endpoint cannot be used again. To bring the board back, add it as a new endpoint.
+
+A disconnect normally happens at once. If AgentRuntime cannot reach the connection at that moment, the old secret can still sign in for up to 60 seconds.
+
+## Common problems
+
+| Problem | What to do |
+|---------|------------|
+| The device stays **Offline** | Check the device's log. A `401` means the secret is wrong, rotated or revoked: copy a new one. A `503` means AgentRuntime could not check the secret just now; the device tries again on its own. Also check that the device has internet access on port 443. |
+| You lost the secret | Click **Rotate secret** to get a new one |
+| The endpoint keeps going online and offline | Two devices use the same secret and replace each other. Give each its own endpoint. |
+| A device is listed under **no longer announced** | The endpoint stopped describing it. Its commands stopped working; its events and state are kept. |
+| You cannot see **Add endpoint** | Only workspace owners and admins can add endpoints |
+
+## Related
+
+- [Devices overview](/devices/overview)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [API authentication](/api/authentication)

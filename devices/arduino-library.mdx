@@ -1,0 +1,228 @@
+---
+title: Write firmware with the Arduino library
+sidebarTitle: Arduino library
+description: Use the AgentRuntimeEdge library on an ESP32 to declare commands, events and state, and keep the device connected.
+---
+
+`AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
+
+**Library repository:** `TODO: library repo URL`
+
+**What you need:**
+
+- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is built and tested with core 4.0.0. For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
+- An endpoint secret from the Console. See [Connect a device](/devices/connect-a-device).
+- Wi-Fi with internet access on port 443. No inbound port is needed.
+
+## Install
+
+The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by Markus Sattler, version 2.4 or newer.
+
+<Tabs>
+  <Tab title="Arduino IDE">
+    1. Open **Library Manager** and install **ArduinoJson** and **WebSockets** (by Markus Sattler).
+    2. Download the `AgentRuntimeEdge` library from its repository and add it with **Sketch → Include Library → Add .ZIP Library**.
+  </Tab>
+  <Tab title="arduino-cli">
+    ```bash
+    arduino-cli lib install ArduinoJson WebSockets
+    ```
+
+    Then copy the `AgentRuntimeEdge` folder into your Arduino libraries folder.
+  </Tab>
+</Tabs>
+
+## A complete example
+
+This sketch is a relay that workflows can switch, and a button whose presses start workflows. It is the library's `RelayButton` example, shortened.
+
+```cpp
+#include <WiFi.h>
+#include <AgentRuntimeEdge.h>
+
+#define WIFI_SSID "your-wifi"
+#define WIFI_PASS "your-password"
+#define EDGE_KEY  "are_ep_…"            // Console > Devices > Add endpoint (shown once)
+
+const int RELAY_PIN = 26, BUTTON_PIN = 4;
+AgentRuntimeEdge edge;
+EdgeResource* relay;
+bool relayOn = false, reportedOn = true;
+
+void setup() {
+  pinMode(RELAY_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  while (WiFi.status() != WL_CONNECTED) delay(100);
+
+  edge.begin(EDGE_KEY);                 // router.agentruntime.io:443 over TLS
+  edge.setFirmwareVersion("relay-button-1.0");
+  relay = &edge.device("relay1", "Living room switch");
+  relay->command("set_relay",
+      R"({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"],"additionalProperties":false})",
+      "undoable", [](JsonObject args, JsonObject result) {
+        relayOn = args["on"];
+        digitalWrite(RELAY_PIN, relayOn ? HIGH : LOW);   // set, never toggle
+        result["relay"] = relayOn;
+        return true;
+      });
+  relay->event("button_pressed");
+  relay->state(R"({"type":"object","properties":{"relay":{"type":"boolean"}}})");
+}
+
+void loop() {
+  edge.loop();                          // connect, reconnect, ping, run commands
+  static int last = HIGH, presses = 0;
+  int now = digitalRead(BUTTON_PIN);
+  if (last == HIGH && now == LOW) {     // the button was pressed
+    JsonDocument p;
+    p["count"] = ++presses;
+    relay->emit("button_pressed", p);
+  }
+  last = now;
+  if (reportedOn != relayOn) {          // report the state when it changes
+    JsonDocument s;
+    s["relay"] = reportedOn = relayOn;
+    relay->report(s);
+  }
+  delay(20);                            // also debounces the button
+}
+```
+
+Upload it, open the Serial Monitor, and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
+
+The library's repository also has this example as a [Wokwi](https://wokwi.com) project, so you can try it in the browser simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password.
+
+## Declare a device
+
+```cpp
+EdgeResource& r = edge.device("relay1", "Living room switch");
+```
+
+The first argument is the device's **key**, its name on this endpoint. Keys, command names and event names use lowercase letters, digits and `_`, start with a letter, and are at most 63 characters (`^[a-z][a-z0-9_]{0,62}$`). The second argument is the name the Console shows.
+
+One endpoint can declare up to 32 devices, each with up to 32 commands and 32 events. The library builds the capability document from your declarations, checks it against these rules before connecting, and sends it each time it connects.
+
+## Commands
+
+```cpp
+r.command(name, inputSchema, actionClass, handler, description);
+```
+
+| Argument | What it is |
+|----------|-----------|
+| `name` | The command name, for example `set_relay` |
+| `inputSchema` | A JSON Schema (draft 2020-12) for the arguments, as a string. AgentRuntime checks every call's arguments against it before anything is sent. At most 16 KB, with only local `$ref`s. |
+| `actionClass` | `read_only`, `undoable` or `final`. See [Command classes](/devices/overview#command-classes). Without a class the command is `final`. |
+| `handler` | Your function. It gets the arguments and a result object to fill. Return `true` for success. To fail, set `result["error"] = "…"` and return `false`. |
+| `description` | Optional text that agents read to decide when to use the command |
+
+Handlers run from `edge.loop()`. Keep them short: the platform waits for the answer for 10 seconds by default.
+
+What the library does for you:
+
+- **No double runs.** A workflow that retries a command sends the same command id. The library remembers the last 32 ids per device and answers a repeated id with the first answer, without running the handler again.
+- **Expiry.** Each command carries how long it may wait. If that time has passed by the time it would run, the library answers `failed` with `expired` and does not run it.
+
+Make physical commands idempotent: **set** a value (`on: true`), never **toggle**. If the connection drops after a command was sent, the platform cannot know whether it ran, and a retry must be harmless.
+
+A new command, or a change to a command after the first connection, waits for a workspace admin's approval in the Console. Until then `edge.pending("relay1", "set_relay")` is `true` and the platform does not send that command. `edge.accepted("relay1", "set_relay")` is `true` once it can be used.
+
+## Events
+
+```cpp
+r.event("button_pressed");                                  // any JSON object as payload
+r.event("temperature", R"({"type":"object","properties":{"c":{"type":"number"}}})");
+
+JsonDocument p;
+p["count"] = 3;
+r.emit("button_pressed", p);                                // or r.emit("button_pressed", p, "press-42")
+```
+
+Each event has a payload schema; without one, any JSON object is accepted. `emit()` sends the event with a unique key so AgentRuntime starts at most one workflow per event, even if the device sends it twice. Pass your own key as the third argument if you keep a counter in flash, so a key survives a restart. `emitJson(event, json, key)` takes the payload as a JSON string.
+
+`emit()` returns `false` when the event was not sent. `edge.lastError()` says why: `not_connected`, `not_accepted`, `unknown_event`, `rate_limited` or `too_large`. Events are not stored on the device while it is offline.
+
+To start a workflow from an event, add a [device trigger](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event).
+
+## State
+
+```cpp
+r.state(R"({"type":"object","properties":{"relay":{"type":"boolean"}}})");
+
+JsonDocument s;
+s["relay"] = true;
+r.report(s);                                                // or r.reportJson("{\"relay\":true}")
+```
+
+State is the device's current values, such as whether a relay is on or the last temperature. AgentRuntime checks each report against the state schema and keeps the latest one, which `device_state` returns. The library sends at most one report per second per device (the latest wins), and sends it again after every reconnect.
+
+## Limits
+
+| Limit | Value |
+|-------|-------|
+| One message (frame) in either direction | 64 KB |
+| Messages the ESP32 can receive (commands) | 15 KB. The ESP32 WebSocket library drops larger frames, and the connection with them. Keep command arguments small. |
+| Events | 10 per second for each endpoint, bursts up to 50 |
+| State reports | 1 per second for each device |
+| Capability document | 128 KB, and it must fit in one 64 KB message when the device connects |
+| Each schema | 16 KB |
+| JSON nesting | 32 levels |
+| Commands waiting on the device | 16. More are answered `failed` with `busy`. |
+
+Events over the limit are refused with `rate_limited`; the library already keeps to the limit and reports it through `lastError()`.
+
+## Connection and reconnects
+
+`edge.loop()` keeps the connection. You do not write any reconnect code.
+
+- **TLS.** The library checks the server certificate against roots built into the library. No clock or NTP is needed: the default Arduino-ESP32 TLS does not check certificate dates, and command expiry uses the board's millisecond timer. If your production firmware turns on certificate date checks, sync the clock with NTP before connecting.
+- **Backoff.** After a drop it waits before trying again, with random jitter: about 1–2 seconds the first time, doubling up to 30–60 seconds. It never retries in a tight loop.
+- **Dead connections.** It reconnects when nothing arrives for 90 seconds (AgentRuntime pings every 30 seconds), or when connecting or the first answer takes more than 30 seconds.
+- **Wrong or revoked secret.** A `401` is reported to your sketch as `Unauthorized` and retried only with the full backoff, never fast. A `503` (AgentRuntime could not check the secret just now) is reported as `Unavailable` and retried the same way.
+- **Invalid declarations.** If your declarations break the rules in [Declare a device](#declare-a-device), the library does not connect and reports `InvalidCapabilities`; `edge.lastError()` names the problem.
+- **Closed by AgentRuntime.** After `rotated` or `replaced` it waits at least 30 seconds before reconnecting. After `revoked` it stops until you call `edge.setKey()` with a new secret.
+- **Restarts of the platform.** AgentRuntime restarts disconnect every device at once. The jitter spreads the reconnects out.
+
+### Diagnostics
+
+| Call | What it does |
+|------|-------------|
+| `edge.onStatus(cb)` | Calls `cb(status, detail)` when the connection changes. `edgeStatusName(status)` gives a printable name. |
+| `edge.setLogger(fn)` | Sends the library's log lines to your function, for example `Serial.println` |
+| `edge.ready()` | `true` once AgentRuntime accepted the connection; commands, events and state flow |
+| `edge.stopped()` | `true` after the endpoint was revoked, or when the declarations are invalid |
+| `edge.lastError()` | Why the last call failed |
+
+## API summary
+
+| Call | Purpose |
+|------|---------|
+| `edge.begin(key, host = "router.agentruntime.io", port = 443, path = "/v1/edge/connect")` | Start. The connection opens from `loop()`. |
+| `edge.device(key, name)` | Declare a device; returns an `EdgeResource&` |
+| `r.command(name, inputSchema, actionClass, handler, description = nullptr)` | Declare a command |
+| `r.event(name, payloadSchema = {"type":"object"}, description = nullptr)` | Declare an event |
+| `r.state(stateSchema)` | Declare the state schema |
+| `r.emit(event, payload, key = nullptr)`, `r.emitJson(event, json, key)` | Send an event |
+| `r.report(state)`, `r.reportJson(json)` | Report the current state |
+| `edge.loop()` | Call often from `loop()` |
+| `edge.ready()`, `edge.stopped()`, `edge.accepted(device, command)`, `edge.pending(device, command)` | Connection and approval state |
+| `edge.onStatus(cb)`, `edge.setLogger(fn)`, `edge.lastError()` | Diagnostics |
+| `edge.setKey(key)`, `edge.setFirmwareVersion(fw)`, `edge.end()` | Change the secret, report a firmware version, disconnect |
+
+## Test without a workspace
+
+The library's repository has a small **conformance server** that plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device. It needs Go:
+
+```bash
+cd conformance
+go run . -quick -addr 0.0.0.0:8787
+```
+
+Point the device at it with `edge.transport().useTls(false)` and `edge.begin("are_ep_conformance_localtest", "<your computer's address>", 8787)`. Plain `ws://` is only for this local test server.
+
+## Related
+
+- [Connect a device](/devices/connect-a-device)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Device compatibility and porting](/devices/compatibility-and-porting)
