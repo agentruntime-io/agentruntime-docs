@@ -1,0 +1,67 @@
+---
+title: Secure your device fleet
+sidebarTitle: Hardening
+description: What AgentRuntime protects for your boards, and what you set up yourself before shipping devices to the field — signing keys, secure boot, flash encryption and key rotation.
+---
+
+AgentRuntime protects the connection, the keys it issues and the firmware it delivers. A board in someone else's hands is a different problem: whoever holds it can read its flash unless the chip itself is locked. This page lists what is already on, and what to set up before you ship.
+
+## Already on for every device
+
+| Protection | How |
+|------------|-----|
+| Encrypted connection | TLS to `router.agentruntime.io`, with the certificate authority pinned in the library |
+| Per-device keys | Every endpoint has its own key. AgentRuntime stores only a hash of it. Revoke one device without touching the others. |
+| Key rotation | Keys rotate on a schedule with no downtime (90 days by default), when the firmware supports it |
+| Allowed commands only | A device's commands and events are approved per device; anything else is refused before it reaches the board |
+| Signed firmware | A board boots only images signed with your key, for its product and board, with an equal or higher security version ([Update firmware over the air](/devices/firmware-updates)) |
+| Automatic rollback | A new image that cannot connect is replaced by the old one |
+
+## Before you ship
+
+### Keep the signing key offline
+
+The firmware signing key (`agentruntime firmware keygen`) is the one key that can change what your boards run. AgentRuntime never holds it.
+
+- Keep the `.pem` file on the build machine only, or better, on an offline machine or a hardware token, with a backup in a safe place.
+- Do not commit it to a repository or put it in a CI secret that many people can read.
+- Ship firmware that trusts two keys when you plan a key change, and revoke a key in **Devices → Firmware** as soon as it may have leaked. See [Change the signing key](/devices/firmware-updates#change-the-signing-key).
+
+### Raise the security version for security fixes
+
+Each image carries a security version. A board refuses images with a lower number, so raise it whenever a release fixes a security problem. Keep the same number for ordinary releases, so you can still roll back to the previous image.
+
+The library keeps the board's security version in flash (NVS). Someone who can write the board's flash can reset it. For production boards, also burn the number into the chip's eFuses with the ESP-IDF anti-rollback feature; this cannot be undone, so test it on a spare board first.
+
+### Turn on secure boot and flash encryption (ESP32)
+
+Signed updates stop bad images from arriving over the network. They do not stop someone with the board on their desk from reading the endpoint key out of flash or flashing their own firmware over USB. Two ESP32 features close that gap:
+
+| Feature | What it does |
+|---------|--------------|
+| **Secure Boot v2** | The chip boots only a bootloader and app signed with your secure-boot key. A board with foreign firmware does not start. |
+| **Flash encryption** | Flash contents, including the stored endpoint key, are encrypted with a key that never leaves the chip. |
+
+Both are set with ESP-IDF tools (`idf.py menuconfig`, `espsecure.py`, `espefuse.py`) and burn eFuses, so they are one-way. Follow Espressif's guides for your chip and test on spare boards. The library itself does not turn them on.
+
+The secure-boot key is separate from the OTA signing key. You can use the same care for both: offline, backed up, few people.
+
+### Use provisioning keys with limits
+
+When you flash many boards with one [provisioning key](/devices/provisioning), give it a small **Max uses**, a short expiry, and, if you know the boards' hardware ids, an allowlist. Choose **Admin approves each new device first** for sensitive fleets. Revoke the key when the batch is done.
+
+### Leave key rotation on
+
+Keep automatic key rotation on (workspace setting, 90 days by default). A copied key then stops working at the next rotation, and the Console flags endpoints whose key may have been copied. After a known compromise, revoke the endpoint and provision the board again.
+
+## If a board is lost or stolen
+
+1. Revoke its endpoint in **Devices**. Its key stops working at once.
+2. If it ran firmware without flash encryption, treat anything stored on it (Wi-Fi password, other secrets) as known.
+3. Provision a replacement board.
+
+## Related
+
+- [Update firmware over the air](/devices/firmware-updates)
+- [Set up many devices with provisioning](/devices/provisioning)
+- [Approvals for device commands](/devices/approvals)
