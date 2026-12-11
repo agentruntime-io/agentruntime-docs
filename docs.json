@@ -157,6 +157,7 @@
           "guides/form-webhook-postgres-resend-digest",
           "guides/shopify-order-whatsapp",
           "guides/whatsapp-customer-chat",
+          "guides/email-replies-into-a-ticket",
           "guides/github-pr-review",
           "guides/scheduled-postgres-gmail-report",
           "guides/lead-sync-activecampaign-notion"
