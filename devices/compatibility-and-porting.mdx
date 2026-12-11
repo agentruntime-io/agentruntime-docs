@@ -36,7 +36,8 @@ Devices with no network of their own (Zigbee, Bluetooth, LoRa, serial) connect t
 | STM32 with Wi-Fi or Ethernet | ARM Cortex-M | STM32duino | Adapter | Possible; depends on the network module |
 | nRF91 (cellular), nRF52/nRF53 | ARM Cortex-M | Zephyr / nRF Connect SDK | Port | Possible |
 | Any microcontroller | any | FreeRTOS, Mbed, bare metal | Port or from scratch | Possible |
-| MicroPython or CircuitPython boards | any | MicroPython | Port | Possible |
+| ESP32, Raspberry Pi Pico W, Pico 2 W | Xtensa, ARM | MicroPython 1.24 or newer | [MicroPython package](/devices/micropython) | Supported; not yet run on a physical board |
+| Other MicroPython boards with networking; CircuitPython boards | any | MicroPython, CircuitPython | Port | Possible |
 
 ### Computers
 
@@ -248,6 +249,7 @@ It prints the address and a test secret. Point your client at `ws://<your comput
 ## Related
 
 - [Write firmware with the Arduino library](/devices/arduino-library)
+- [Write firmware with MicroPython](/devices/micropython)
 - [Local MCP servers with agentruntime connect](/devices/local-mcp-servers)
 - [Devices overview](/devices/overview)
 - [Set up many devices with provisioning](/devices/provisioning)
