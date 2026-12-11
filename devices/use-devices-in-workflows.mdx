@@ -110,7 +110,7 @@ Give the agent the Devices tools: on the agent's page, add **Devices** under **C
 
 The agent calls `devices_list` to learn which devices it can use and which commands they take. Each command's input schema and description come with it, so the agent can build valid arguments. Write clear `description` texts in your firmware: they are what the agent reads.
 
-The same checks apply as for workflows: grants, accepted commands, input schemas and [approval settings](/devices/approvals). A command that needs approval answers `approval_required`, and the agent tells you. Approval cards in chat for device commands are not released yet.
+The same checks apply as for workflows: grants, accepted commands, input schemas and [approval settings](/devices/approvals). A command that needs approval opens an approval card in the chat; once it is approved, the agent runs the command. See [Approval in chat](/devices/approvals#approval-in-chat).
 
 ## Start a workflow from a device event
 
@@ -169,7 +169,7 @@ A typical first step passes the device on: `"device_id": "{{input.device_id}}"` 
 
 A device that signs in a second time with the same secret replaces the first connection. That fires no `device_disconnected`, because the endpoint stays online.
 
-To start a workflow only for some reasons, for example only when a device stops answering, use the **Only these reasons** filter. It comes with an update of the Devices server that is being released.
+To start a workflow only for some reasons, for example only when a device stops answering, use the **Only these reasons** filter.
 
 ### Duplicates
 

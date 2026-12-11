@@ -141,7 +141,6 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 ## What it does not do yet
 
 - **Commands wait at most a day.** A [queued command](/devices/commands#queue-a-command-for-an-offline-device) that the device does not pick up within `queue_for_s` expires. Command records are kept for 30 days.
-- **No approval cards in chat yet.** An agent in chat that calls a command needing approval gets `approval_required`. Workflow steps wait for approvals.
 - **Secrets, not certificates.** Each endpoint has one secret. Per-device certificates and over-the-air updates are not available. To set up many boards, use [provisioning](/devices/provisioning).
 
 ## Related

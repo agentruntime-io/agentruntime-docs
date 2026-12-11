@@ -69,7 +69,9 @@ You do not add a Human step for this. Nothing is sent to the device until the ap
 
 ## Approval in chat
 
-When an agent in chat calls a command that needs approval, the agent gets `approval_required` and tells you. Approval cards in chat for device commands are built and on their way; they are not released yet.
+When an agent in chat calls a command that needs approval, nothing is sent to the device. The chat shows an approval card for the approvers the settings name, two of them for a two-person command. The agent asks only once for the same call in a turn.
+
+After the approval, the agent calls the command again with the same arguments, and it runs. If the approvers reject it, the command is not sent.
 
 ## Approval reuse
 
