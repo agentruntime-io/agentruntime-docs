@@ -7,9 +7,7 @@ description: Use the AgentRuntimeEdge library on an ESP32 or a Raspberry Pi Pico
 `AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards and the Raspberry Pi Pico W and Pico 2 W. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), version 0.1.0. It is compiled for the Arduino-ESP32 core 4.0.0 and has not yet been run on physical hardware. It is not in the Arduino Library Manager yet.
-
-  [Desired state](#desired-state), [provisioning](#many-boards-provisioning) and the [Pico W adapter](#raspberry-pi-pico-w-and-pico-2-w) are in the library's `main` branch and are not in release 0.1.0 yet. They come with the next release.
+  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use version 0.1.1 or later: it fixes two connection problems of 0.1.0 (an `Origin` header the router refused, and reconnects that skipped the backoff). The library is compiled for the Arduino-ESP32 core 4.0.0, and has run against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU, core 3.3.12). It has not yet been run on physical hardware.
 </Note>
 
 **What you need:**
@@ -26,17 +24,13 @@ The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by M
 arduino-cli lib install ArduinoJson WebSockets
 ```
 
-Then install `AgentRuntimeEdge` itself from its GitHub release (it is not in the Library Manager yet):
-
-1. Download `AgentRuntimeEdge-0.1.0.zip` from the [v0.1.0 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.1.0).
-2. In the Arduino IDE, choose **Sketch > Include Library > Add .ZIP Library** and pick the file.
-
-With `arduino-cli`, allow ZIP installs once, then install the file:
+Then install `AgentRuntimeEdge` itself, version 0.1.1 or later. In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
 
 ```bash
-arduino-cli config set library.enable_unsafe_install true
-arduino-cli lib install --zip-path AgentRuntimeEdge-0.1.0.zip
+arduino-cli lib install AgentRuntimeEdge@0.1.1
 ```
+
+To install from the GitHub release instead, download `AgentRuntimeEdge-0.1.1.zip` from the [v0.1.1 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.1.1) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
 
 The library's examples then appear under **File > Examples > AgentRuntimeEdge**.
 

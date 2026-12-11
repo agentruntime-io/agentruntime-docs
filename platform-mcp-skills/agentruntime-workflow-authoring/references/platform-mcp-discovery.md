@@ -118,8 +118,9 @@ Example `mcp` step:
 | Dry-run compile check | `workflows_validate` |
 | Start + wait | `workflow_run({ workflow_id, wait: true })` |
 | Start background | `workflow_run({ workflow_id, wait: false })` → `workflow_await` |
+| Start with input | `workflow_run({ workflow_id, params: { trigger_payload: { device_id: "d1" } } })`. The run's input (Lua `input`, `{{input.*}}`) is `params.trigger_payload`; a start with other `params` keys the engine ignores is refused. `workflows_execute_command` takes the same `params`. |
 | Approval gate | `workflow_inspect` → user confirms → `workflow_approve` |
-| Run status and failure reason | `runs_get_summary`: `status` (`running`, `paused`, `succeeded`, `failed`, `stopped`) and, on a failure, `last_error` (`message`, `failure_code`, `failure_layer`, `failed_step_id`) |
+| Run status and failure reason | `runs_get_summary`: `status` (`running`, `paused`, `succeeded`, `failed`, `stopped`) and, on a failure, `last_error` (`message`, `failure_code`, `failure_layer`, `failed_step_id`). In `runs_get_context` the failed step carries the same error as `error`. |
 
 - `workflows_graph_schema` returns the canonical step schema. Read it before you write step fields.
 - `workflow_inspect` takes `include_steps`, a list of step ids. The results of the steps you name are always returned (if they completed). Without it, a finished run returns only its last steps.
