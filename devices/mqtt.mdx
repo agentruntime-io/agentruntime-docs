@@ -1,0 +1,100 @@
+---
+title: Connect over MQTT (coming soon)
+sidebarTitle: MQTT and sleepy devices
+description: Connect battery and telemetry devices with a standard MQTT client, and let devices sleep between wakes while commands wait for them.
+---
+
+<Warning>
+  **Coming soon.** MQTT is built but **switched off** on `router.agentruntime.io`. Until it is switched on, a device that connects over MQTT is refused. Use the WebSocket connection described in [Connect a device](/devices/connect-a-device). This page describes how MQTT will work, so you can prepare firmware. Sleepy devices, at the end of this page, already work over the WebSocket.
+</Warning>
+
+MQTT is a second way for a device to connect, meant for battery and telemetry devices and for firmware that already has an MQTT client. It carries the same messages as the WebSocket, with the same endpoint secret and the same capability document. Workflows, agents, triggers, approvals and queued commands cannot tell the two apart.
+
+## Connection
+
+| Setting | Value |
+|---------|-------|
+| Address | `wss://router.agentruntime.io/v1/edge/mqtt`: MQTT over a WebSocket with TLS, on port 443 |
+| MQTT version | 3.1.1. MQTT 5 is also accepted. |
+| Client id | The endpoint id (`ep_…`): the part of the secret between `are_` and the last `_` |
+| Username | Not checked. The libraries send the endpoint id. |
+| Password | The endpoint secret (`are_ep_…`) |
+| Session | Clean sessions only. A request for a stored session is answered "session present: 0". |
+| Keepalive | 30 to 300 seconds. The libraries use 60. |
+
+AgentRuntime checks the secret and the client id when the device connects. A wrong, rotated or revoked secret, or a client id that does not match the secret, is answered **not authorized**. If AgentRuntime cannot check the secret at that moment, it answers **server unavailable**, and the device tries again with backoff. MQTT 3.1.1 refusals carry no reason text, so this is all a device sees.
+
+Port 8883 (MQTT over TLS without a WebSocket) is planned and not available. Plain MQTT on port 1883 will never be offered: the secret only travels over TLS.
+
+## Topics
+
+Each endpoint has two topics and may use nothing else:
+
+| Topic | Direction | QoS |
+|-------|-----------|-----|
+| `edge/v1/{endpoint_id}/up` | The device publishes its messages here | 1. A plain state report may use 0. |
+| `edge/v1/{endpoint_id}/down` | The device subscribes here; AgentRuntime publishes to it | 1 |
+
+The `v1` in the topic names the topic layout, not the message version: the messages themselves are protocol 2 (`"v": 2`), the same JSON as on the WebSocket. Each MQTT message is one protocol message. See [The protocol](/devices/compatibility-and-porting#the-protocol).
+
+A publish or subscribe to any other topic, a wildcard subscription, or a retained publish ends the connection. One endpoint can never read another endpoint's topics.
+
+An MQTT acknowledgement (PUBACK) only means the broker got the message. The guarantees on [Reliable events](/devices/events) and [Command delivery](/devices/reliability) come from AgentRuntime's own confirmations, which work the same over MQTT. QoS 1 repeats are harmless: events and commands are recognised by their ids.
+
+## What is different from the WebSocket
+
+| | WebSocket | MQTT |
+|--|-----------|------|
+| Keeping the connection alive | AgentRuntime sends a ping every 30 seconds | MQTT keepalive. AgentRuntime sends no pings. The connection ends when the broker stops hearing from the device for 1.5 times its keepalive. |
+| Largest message | 64 KB | 64 KB. A larger MQTT packet ends the connection, because MQTT 3.1.1 cannot refuse one message. |
+| Messages waiting for the device's acknowledgement | | At most 16 |
+| [Local MCP servers](/devices/local-mcp-servers) | Yes | No. They need the WebSocket; over MQTT they are left out with the error `unsupported_transport`. |
+
+## With the Arduino library (ESP32)
+
+Use `AgentRuntimeEdgeMqtt` instead of `AgentRuntimeEdge`. Everything else in the sketch stays the same.
+
+```cpp
+AgentRuntimeEdgeMqtt edge;   // MQTT over a secure WebSocket to router.agentruntime.io
+
+void setup() {
+  // connect to Wi-Fi first
+  edge.begin(EDGE_KEY);      // the client id and password come from the secret
+  edge.transport().setKeepalive(120);
+  // declare devices as usual
+}
+```
+
+It uses the MQTT client built into the Arduino-ESP32 core, so no other library is needed. The library's `MqttSleepySensor` example is a battery thermometer that wakes, reports and sleeps. It is compiled for ESP32 and passes the conformance checks over MQTT on a desk; it has not been run on a board, and it cannot connect to AgentRuntime until MQTT is switched on.
+
+## Sleepy devices
+
+A battery device can wake, connect, take the commands that waited for it, report, say how long it will sleep, and disconnect. This works over the WebSocket today, and over MQTT once it is switched on.
+
+1. When the device connects, AgentRuntime tells it how many queued commands it is about to send (`queued` in the `welcome` message).
+2. The device handles them, sends its events and state, and waits until everything is confirmed. In the Arduino library, `edge.idle()` turns true at that point.
+3. The device sends a `sleep` message with how long it will sleep (1 second to 7 days) and disconnects. In the Arduino library, call `edge.sleep(seconds)`.
+
+```cpp
+if (reported && edge.idle()) {
+  edge.sleep(15 * 60);
+  esp_sleep_enable_timer_wakeup(15ULL * 60 * 1000000);
+  esp_deep_sleep_start();
+}
+```
+
+While the device sleeps:
+
+- The Console shows **Asleep until about …** instead of **Offline**.
+- `device_command` with `queue_for_s` keeps the command and sends it at the next wake. See [Queued commands](/devices/commands#queue-a-command-for-an-offline-device).
+- `device_command` without `queue_for_s` answers `not_connected` with `asleep_until`, so the caller knows when to expect the device and that it should queue.
+- `device_disconnected` fires with the reason `sleep` and the `wake_at` time.
+
+Events still in RAM when the board powers down are lost. Declare important events `persistent`. See [Sleepy devices](/devices/events#sleepy-devices).
+
+## Related
+
+- [Connect a device](/devices/connect-a-device)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Queued commands and command history](/devices/commands)
+- [Device compatibility and porting](/devices/compatibility-and-porting)

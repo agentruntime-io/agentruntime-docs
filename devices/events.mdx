@@ -1,0 +1,198 @@
+---
+title: Reliable events and history
+sidebarTitle: Events and history
+description: How device events reach AgentRuntime once each, even across outages and restarts, what emit() tells you, and how to read a device's event history.
+---
+
+A device's events start workflows, so losing one or counting one twice matters. From protocol 2, every event goes through an **outbox** on the device: it is kept until AgentRuntime confirms it has stored it, sent again after a reconnect, and stored once however often it arrives. AgentRuntime also keeps a per-device **event history** you can read in the Console, with the API and from agents.
+
+<Note>
+  This page applies from **protocol 2**: the Arduino library [AgentRuntimeEdge](/devices/arduino-library) 0.2.0 and the [MicroPython package](/devices/micropython) 0.2.0 or later.
+</Note>
+
+## How an event is delivered
+
+1. Your firmware calls `emit()`. The library gives the event an id and puts it in the outbox, in RAM or in flash (see [Durability](#durability)). This works while the device is offline too.
+2. The library sends it. AgentRuntime checks it against the device's description, stores it, and only then confirms it to the device.
+3. The device removes the event from its outbox once it is confirmed. An event with no answer after 30 seconds is sent once more.
+4. After a reconnect the device sends the events still waiting, oldest first, marked as **replayed**.
+
+AgentRuntime confirms an event only after it is stored. If storing fails, the device is told to try again later and keeps the event.
+
+### Event ids
+
+Every event has an id of the form `<generation>.<boot>.<sequence>`, for example `1.42.317`:
+
+| Part | Meaning |
+|------|---------|
+| Generation | Raised by AgentRuntime when the device's storage is wiped. See [Storage reset](/devices/reliability#storage-reset). |
+| Boot | A counter the device raises at every start |
+| Sequence | Counts the device's events, history states and drop reports in this boot, from 1 |
+
+So a missing sequence number is a real gap: an event that was created and has not arrived.
+
+You can still give an event your own **key**, a business id such as an order number. Two events with the same key start one workflow, even if their ids differ.
+
+### Rates
+
+| | Limit |
+|--|-------|
+| New events while connected | 10 a second for each endpoint, bursts of 50 |
+| Replayed events after a reconnect | 20 a second, bursts of 50 |
+| Events sent and not yet confirmed | 8 at a time |
+
+The libraries keep to these limits themselves. When AgentRuntime is busy it can ask a device to slow down (`slow_down`), and the device waits and tries again.
+
+## Durability
+
+Each event declares where the device keeps it until it is confirmed:
+
+| | `ram` (the default) | `persistent` |
+|--|---------------------|--------------|
+| Kept in | RAM | Flash (NVS on ESP32, or files) |
+| Survives a power cut or restart | No | Yes |
+| Room, by default | ESP32: 64 events or 16 KB. Pico W and MicroPython: 32 events or 8 KB. | 16 events in NVS, 64 with a file store |
+| Largest event | 1 KB | 256 bytes |
+| Costs flash writes | No | 2 per event. See [Flash wear](/devices/reliability#flash-wear). |
+
+Choose `persistent` for events you cannot afford to lose, such as a door opening or an alarm, and `ram` for frequent readings where the next one replaces the last.
+
+More fields for each event in the capability document:
+
+| Field | Values | Default |
+|-------|--------|---------|
+| `durability` | `ram`, `persistent` | `ram` |
+| `fallback` | `ram`: a persistent event that cannot be written to flash is kept in RAM instead, and `emit()` says so. `none`: it is refused. | `none` |
+| `overflow` | What happens when the event's room is full. `drop_oldest`: the oldest waiting event of this kind is dropped. `drop_newest`: the new one is refused. | `drop_oldest` |
+| `max_age_s` | `1` to `604800`. An event still unsent after this long is dropped. Counted from the device's own timer, within one boot. | No limit |
+
+```json
+"events": {
+  "door_opened": {"durability": "persistent", "overflow": "drop_newest"},
+  "temp":        {"durability": "ram", "overflow": "drop_oldest", "max_age_s": 600},
+  "alarm":       {"durability": "persistent", "fallback": "ram"}
+}
+```
+
+In the Arduino library:
+
+```cpp
+EdgeEventOptions keep;
+keep.durability = EdgeDurability::Persistent;
+keep.overflow = EdgeOverflow::DropNewest;
+r.event("door_opened", nullptr, "The door opened", keep);
+```
+
+Changes to these fields are accepted at once, without approval.
+
+## What `emit()` tells you
+
+`emit()` returns an outcome. In the Arduino library it is an `EdgeEmit`: `ok()` is true when the event is kept until AgentRuntime confirms it, and `name()` gives the outcome below. In MicroPython it is a string.
+
+| Outcome | Meaning | Kept |
+|---------|---------|:----:|
+| `persisted` | Written to flash. Survives a power cut. | ✓ |
+| `buffered_volatile` | In the RAM outbox. For a `persistent` event, only when it declares `fallback: ram`; the device's fallback counter goes up. | ✓ |
+| `rejected_capacity` | The room for this event is full and it declares `overflow: drop_newest` | |
+| `rejected_budget` | The flash write budget is spent, and the persistent event has no RAM fallback | |
+| `rejected_size` | Larger than the largest event the device can keep | |
+| `storage_failed` | The flash write failed, and the persistent event has no RAM fallback | |
+| `rejected_rate` | Over the live rate while connected, with the RAM outbox full | |
+| `not_accepted` | The event or device is not accepted: check the declaration | |
+
+A `persistent` event is reported `persisted` only after it is safely in flash. It never quietly falls back to RAM unless you declared `fallback: ram`.
+
+```cpp
+EdgeEmit out = door->emit("door_opened", payload);
+if (!out.ok()) Serial.printf("door event not kept: %s\n", out.name());
+```
+
+## Dropped events
+
+When an event is dropped on the device (its room overflowed, it got older than `max_age_s`, or the device went to sleep with it in RAM), the device sends a **drop report**: which event, how many, which sequence numbers and why (`overflow`, `expired` or `sleep`). A drop report is delivered like an event, so it is not lost either.
+
+Each drop report fires the trigger event `device_events_dropped`, with `count`, `ranges`, `reason` and the `event` name, so a workflow can tell a person that data is missing.
+
+A device that loses power with events in RAM cannot report them. Those show as gaps in the [history](#event-history).
+
+## Event times
+
+AgentRuntime works out when an event happened (`occurred_at`), and says how it knows (`occurred_at_source`):
+
+| `occurred_at_source` | Meaning |
+|----------------------|---------|
+| `device_clock` | The device has a set clock and sent the time. Used when it is within the last 30 days and no more than 5 minutes ahead. |
+| `device_uptime` | The device said how long ago, by its own timer (up to 7 days). Most boards. |
+| `received` | AgentRuntime does not know, so it uses the time it received the event. `delay_s` is then empty. |
+
+`delay_s` is how late the event arrived. A persistent event replayed after a restart, on a board without a clock, has an unknown age: AgentRuntime does not guess one.
+
+## What is guaranteed
+
+- **From the device to AgentRuntime: at least once.** An event is sent until it is confirmed.
+- **In AgentRuntime: once.** AgentRuntime remembers which event ids each device has sent for **365 days**, longer than the history is kept, and stores and fires each id once. An event replayed later than that may be stored and fire again.
+- **Workflows:** a stored event starts each matching trigger once. What the workflow then does follows the [trigger rules](/integrations/triggers#retries-and-replay).
+
+Events in RAM are lost if the device loses power before they are confirmed. Persistent events survive, within the room and write budget the device has.
+
+## Old events and triggers
+
+After a long outage a device may replay events from hours ago. A device trigger can ignore them: in Workflow Studio set **Ignore events older than** on the trigger (`config.max_event_age_s` in the API).
+
+| Setting | Effect |
+|---------|--------|
+| Not set on a new device trigger | 900 seconds (15 minutes) |
+| `1` to `2592000` | An event that arrived later than this does not start the workflow. An event whose age is unknown does not either. |
+| `0` | No limit: every event starts the workflow |
+
+The event is still stored in the history. To also check freshness when a workflow later sends a command, see [Stale trigger events](/devices/reliability#stale-trigger-events).
+
+## State history
+
+By default a device reports only its latest state. If the state changes while the device is offline, for example a door opens and closes again, only the last value arrives.
+
+A device can keep a **state history** instead (`state_history` in the capability document, or `r.stateHistory(...)` in the Arduino library): `off` (the default), `ram` or `persistent`. Each changed state is then sent through the outbox like an event, in order, with its time. AgentRuntime stores each one in the history and sets the device's current state from the newest.
+
+A state from an older generation never changes the current state.
+
+## Event history
+
+AgentRuntime keeps each device's events, history states and drop reports.
+
+| Where | How |
+|-------|-----|
+| Console | The **Events** tab on the device page: time, event, a preview of the payload, a **replayed** badge, the delay, and drop reports |
+| Devices MCP | `device_events`, with a grant that allows **Read state** |
+| Platform MCP | `edge_events_list` |
+| API | `GET /v1/edge/endpoints/{id}/events` or `GET /v1/edge/resources/{id}/events`, scope `edge:read` |
+
+The API takes these filters: `kind` (`event`, `state` or `dropped`), `event`, `since` and `until` (by `occurred_at`), `replayed`, `generation`, `limit` (50 by default, at most 200) and `cursor`. Newest first.
+
+Each row has its `event_id`, `kind`, `event`, `payload`, `occurred_at`, `occurred_at_source`, `received_at`, `delay_s`, `replayed`, `stale_generation`, and for a drop report `dropped` (`count`, `ranges`, `reason`).
+
+### How much is kept
+
+| | Limit |
+|--|-------|
+| Time | 30 days |
+| Rows | 10,000 per endpoint. The oldest go first. |
+| Payload | 8 KB per row. Longer payloads are cut and marked `payload_truncated`. |
+
+Whichever limit is reached first applies. A busy device reaches the row limit long before 30 days: one event a second fills 10,000 rows in about 2.8 hours. So every answer says what is really available, in `retention`: `days`, `max_rows`, `rows` and `oldest_available_at`. The Console shows it as "History covers …".
+
+### Gaps
+
+The answer also lists `gaps`: for each generation and boot, the sequence numbers that have not arrived (`missing`). A gap can still fill when the device replays. Events the device dropped and reported are not gaps: they show as drop report rows.
+
+## Sleepy devices
+
+A battery device should sleep only once its outbox is empty. In the Arduino library, `edge.idle()` is true when the commands queued for the device are handled, every answer is sent and every event is confirmed. `edge.sleep(seconds)` waits up to 5 seconds for that before it closes the connection.
+
+Persistent events still waiting survive deep sleep and are sent at the next wake. Events in RAM are lost when the board powers down. Declare important events `persistent` on battery devices.
+
+## Related
+
+- [Command delivery and reliability](/devices/reliability)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Triggers](/integrations/triggers)
