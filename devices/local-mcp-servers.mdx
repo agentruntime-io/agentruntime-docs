@@ -9,7 +9,7 @@ An MCP server that runs on your own machine, for example at `http://127.0.0.1:80
 `connect` is a command of the AgentRuntime CLI. The CLI installs as `agentruntime`, with the short alias `agent`, so `agent connect` works too.
 
 <Note>
-  `agentruntime connect` comes in the next CLI release. Until then, the CLI you install does not have it.
+  `agentruntime connect` is in CLI 0.7.0 and later. [Desired state](#desired-state) and [provisioning](#many-machines-provisioning) come in the CLI release after 0.7.1.
 </Note>
 
 ## Install the CLI
@@ -93,6 +93,19 @@ The secret is never a command-line flag. The config names where it comes from, u
 
 `connect` sends the secret only in the `Authorization` header to AgentRuntime, never logs it, and does not pass its environment variable on to programs it starts.
 
+### Many machines: provisioning
+
+To set up many computers from one config, add a `provisioning` block and a `key_file`. On its first run, each computer trades a [provisioning key](/devices/provisioning) for its own secret and writes it to `key_file`. Later runs read `key_file`.
+
+```json
+{
+  "key_file": "edge.key",
+  "provisioning": {}
+}
+```
+
+The provisioning key comes from the environment variable `AGENTRUNTIME_EDGE_PROVISIONING_KEY`, or from `provisioning.key_env` or `provisioning.key_file`, never from a flag. The computer's hardware id is derived from `/etc/machine-id` unless you set `provisioning.hardware_id`. See [Set up a board](/devices/provisioning#set-up-a-board).
+
 ### Local MCP servers
 
 Each entry in `mcp_servers` is one local MCP server that speaks MCP over HTTP:
@@ -123,7 +136,7 @@ A command runs a local program:
 
 The program gets the command's arguments as JSON on standard input. A JSON object on standard output is the result. Other output is returned as `{"output": "…"}`. A non-zero exit fails the command; print `{"error": "…"}` to name the error, otherwise the exit status and the last line of standard error are returned.
 
-Commands of one device run one at a time, in the order they arrive. Like the [Arduino library](/devices/arduino-library#commands), `connect` answers a repeated command id with the first answer without running the program again, refuses a command that has expired, and refuses a command that is not accepted yet.
+Commands of one device run one at a time, in the order they arrive. Like the [Arduino library](/devices/arduino-library#commands), `connect` answers a repeated command id with the first answer without running the program again, refuses a command that has expired, and refuses a command that is not accepted yet. After a reconnect it answers AgentRuntime's questions about commands whose answer was lost, from the same memory.
 
 ### Events and state
 
@@ -133,6 +146,21 @@ A device can have a `source` program that keeps running and prints one JSON obje
 - a state report: `{"state": {"relay": true}}`
 
 `connect` keeps events and state within the [limits](/devices/arduino-library#limits), holds events for up to a minute while it reconnects, and sends the last state again after every reconnect. A device trigger can then [start a workflow](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event) from the event.
+
+### Desired state
+
+A device with a `state_schema` can have a `desired` program that applies the [desired state](/devices/desired-state) set by a workflow, an agent or the Console:
+
+```json
+"desired": { "run": ["python3", "apply_state.py"], "timeout": "10s" }
+```
+
+| What | Behaviour |
+|------|-----------|
+| Input | The keys to set, as a JSON object on standard input. The variable `AGENTRUNTIME_EDGE_DESIRED=1` is set. |
+| Output | The device's state as a JSON object, which is reported. If it prints nothing, the last state with the desired keys set is reported. |
+| Failure | A non-zero exit means not applied; nothing is reported |
+| When | After every connect and every change, one at a time with the device's commands. Make it harmless to run twice. |
 
 ## Run it
 
