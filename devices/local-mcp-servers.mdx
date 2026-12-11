@@ -191,8 +191,9 @@ AgentRuntime checks who may call the server before it forwards anything. Your lo
 | Topic | Behaviour |
 |-------|-----------|
 | While the machine is offline | Calls to its servers fail fast with `503`. Nothing is queued. |
-| Size of a request or an answer | 64 KB. A larger request is refused with `413`. A larger answer fails: the caller gets a `502` with an error naming the 64 KB limit. A local server with a very long tool list can hit this on `tools/list`. |
-| Calls at once | Up to 16 MCP calls at a time for each connection |
+| Size of an MCP request or answer | 4 MB by default. `connect` and AgentRuntime agree on the limit when it connects, and `connect` prints it. A larger request is refused with `413`. A larger answer fails that call with a `502` (`response_too_large`); the connection stays up. |
+| Device messages | 64 KB, as for every device. See [Limits](/devices/arduino-library#limits). |
+| Calls at once | Up to 4 MCP calls at a time for each endpoint. More are refused with `429` and `Retry-After: 1`. |
 | Servers and devices per endpoint | Up to 32 in all |
 | Removing a server from the config | Its tools stop working. Its MCP server stays in the Console until you archive it. |
 

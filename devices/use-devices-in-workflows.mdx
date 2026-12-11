@@ -133,6 +133,7 @@ A **device trigger** is a [connector trigger](/integrations/triggers#triggers-fr
 | **Only these devices** | `device_id` | One or more device ids |
 | **Only these events** | `event` | One or more event names, such as `button_pressed` (`device_event` only) |
 | **Only this endpoint** | `endpoint_id` | One endpoint id |
+| **Only these reasons** | `reason` | One or more [offline reasons](#offline-reasons), such as `heartbeat_timeout` (`device_disconnected` only) |
 
 An empty filter matches every device in the workspace.
 
@@ -161,13 +162,14 @@ A typical first step passes the device on: `"device_id": "{{input.device_id}}"` 
 
 | `reason` | When |
 |----------|------|
-| `disconnect` | The connection closed without a word from AgentRuntime: the device restarted, lost power or network, or its program was stopped or killed |
+| `disconnect` | The connection closed: the device restarted, lost power or network, or its program was stopped or killed. A restart of AgentRuntime also shows as `disconnect`; the device reconnects on its own. |
 | `heartbeat_timeout` | The device sent nothing for 90 seconds, so AgentRuntime dropped the connection |
 | `revoked` | A workspace admin revoked the endpoint |
-| `rotated` | A workspace admin rotated the endpoint's secret |
-| `server_shutdown` | AgentRuntime restarted. The device reconnects on its own. |
+| `rotated` | A workspace admin rotated the endpoint's secret. The device reconnects once it has the new one. |
 
 A device that signs in a second time with the same secret replaces the first connection. That fires no `device_disconnected`, because the endpoint stays online.
+
+To start a workflow only for some reasons, for example only when a device stops answering, use the **Only these reasons** filter. It comes with an update of the Devices server that is being released.
 
 ### Duplicates
 
