@@ -9,6 +9,9 @@ description: Connect boards, computers and gateways to AgentRuntime, so workflow
 This page explains the parts and who can do what. To set one up, follow these pages in order:
 
 <CardGroup cols={2}>
+  <Card title="Get started with an ESP32" icon="rocket" href="/devices/esp32-quickstart">
+    From a bare board to one that workflows command, step by step.
+  </Card>
   <Card title="Connect a device" icon="plug" href="/devices/connect-a-device">
     Add an endpoint in the Console and get its secret.
   </Card>
@@ -26,6 +29,12 @@ This page explains the parts and who can do what. To set one up, follow these pa
   </Card>
   <Card title="Commands and history" icon="history" href="/devices/commands">
     Queue commands for offline devices and see every command a device got.
+  </Card>
+  <Card title="Delivery and reliability" icon="shield" href="/devices/reliability">
+    Choose how each command is delivered, and see what happens after a drop or a restart.
+  </Card>
+  <Card title="Events and history" icon="list" href="/devices/events">
+    Events that survive outages, and each device's event history.
   </Card>
   <Card title="Desired state" icon="sliders-horizontal" href="/devices/desired-state">
     Tell a device what state to keep. It catches up when it connects.
@@ -93,13 +102,14 @@ The first time an endpoint connects, everything it describes is accepted. After 
 | A new command | Waits for approval. Until then it cannot be used. |
 | A changed command (description, input schema, or a looser class) | Waits for approval. The old version stays in force. |
 | A command whose class only got stricter | Accepted at once |
+| A looser [delivery policy](/devices/reliability#delivery-policies), such as a longer wait or no journal | Waits for approval. The old policy stays in force. |
 | A removed command | Removed at once |
 | New or changed events, state schema or name | Accepted at once, because they give agents no new power |
 | A device the endpoint no longer describes | Marked **Removed**, and its commands stop working at once |
 
 The Console shows a **to review** badge next to the endpoint. A workspace admin opens the endpoint and clicks **Approve** or **Reject** under **Waiting for approval**. Rejecting keeps the accepted version; if the device describes the change again, it waits again.
 
-A device learns about a newly approved command the next time it connects. Until then, a call to that command answers `failed` with the code `unknown_command`.
+Until a command is approved, a call to it answers `denied` with the reason `unknown_command`. Once it is approved, a connected device learns about it at once, and a device that is offline learns about it when it connects.
 
 ## Grants
 
@@ -132,7 +142,7 @@ Grants are on the device's card on the endpoint page, under **Access**. Click **
 | Read a device's state | A grant with **Read state**, or a workspace owner or admin |
 | Set a device's desired state | `project_contributor` and up, **and** a grant with **Set desired state**. Workspace owners and admins need no grant. |
 | See a device's command history | Anyone who can see the device |
-| Add, rotate and revoke endpoints, approve or reject changes, manage grants, change a command's approval settings, manage provisioning keys | Workspace owners and admins (`tenant_admin`) only |
+| Add, rotate and revoke endpoints, approve or reject changes, manage grants, change a command's approval and delivery settings, accept a weaker guarantee, manage provisioning keys | Workspace owners and admins (`tenant_admin`) only |
 
 A workflow run or an agent acts with the rights of the person it runs as, plus the grants on its workflow, agent and project. A run for an [Embedded Connect](/integrations/embedded-connect) end user gets neither the workspace-admin exception nor that member's personal grants: only grants on its workflow, agent or project count.
 
@@ -140,6 +150,7 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 
 ## What it does not do yet
 
+- **MQTT is not switched on yet.** Devices connect over the WebSocket. See [Connect over MQTT](/devices/mqtt).
 - **Commands wait at most a day.** A [queued command](/devices/commands#queue-a-command-for-an-offline-device) that the device does not pick up within `queue_for_s` expires. Command records are kept for 30 days.
 - **Secrets, not certificates.** Each endpoint has one secret. Per-device certificates and over-the-air updates are not available. To set up many boards, use [provisioning](/devices/provisioning).
 
@@ -152,7 +163,10 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 - [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
 - [Device compatibility and porting](/devices/compatibility-and-porting)
 - [Roles and permissions](/platform/roles-permissions)
+- [Get started with an ESP32](/devices/esp32-quickstart)
 - [Queued commands and command history](/devices/commands)
+- [Command delivery and reliability](/devices/reliability)
+- [Reliable events and history](/devices/events)
 - [Desired state](/devices/desired-state)
 - [Approvals for device commands](/devices/approvals)
 - [Set up many devices with provisioning](/devices/provisioning)

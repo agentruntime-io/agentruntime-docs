@@ -32,9 +32,11 @@ By default a command to a device that is not connected answers `not_connected` a
 | Left out or `0` | The answer is `not_connected`. Nothing is sent or kept. |
 | `1` to `86400` (a day) | The answer is `queued`, with a `command_id` and `expires_at`. The command is sent when the device connects, if that is before `expires_at`. |
 
+From protocol 2 (library 0.2.0), how long a command may wait also depends on its [delivery policy](/devices/reliability#delivery-policies). Commands that may not wait, such as reads and `final` commands by default, answer `not_connected` whatever `queue_for_s` says. For the others, AgentRuntime uses the smaller of `queue_for_s` and the command's `max_queue_s`, and says so in the answer: `queue_for_s` holds the wait applied, and `queue_clamped` is `true` when it was shortened.
+
 When the device connects, its queued commands are sent oldest first, one at a time for each device. A command whose time ran out becomes `expired` and is never sent.
 
-A command stays valid for `expires_in_s` or `queue_for_s`, whichever is longer. A queued command therefore runs later than the step that sent it: the workflow does not wait for it. Use `device_command_status` to find out how it ended.
+A command stays valid for the wait applied, or for `expires_in_s` when there is none, and never past `valid_until` if you set it. A queued command therefore runs later than the step that sent it: the workflow does not wait for it. Use `device_command_status` to find out how it ended.
 
 `queued` is not a tool error, so the step succeeds and the run goes on. Every other answer except `done` is a tool error.
 
@@ -49,11 +51,12 @@ A command stays valid for `expires_in_s` or `queue_for_s`, whichever is longer. 
 | `status` | Meaning |
 |----------|---------|
 | `done` | The device ran the command. `result` holds what it returned. |
+| `received`, `executing` | The wait ended, but the device has the command and reported its progress. The answer follows; check it with `device_command_status`. Journaled commands only. |
 | `queued` | The device is offline and you set `queue_for_s`. The command waits for the device. |
 | `expired` | The command waited, but the device did not connect in time. It was never sent. |
 | `not_connected` | The device is offline and you did not set `queue_for_s`. Nothing was sent. |
 | `unknown` | The command was sent, but no answer came in time, or the connection dropped. **It may or may not have run.** See [When the outcome is unknown](#when-the-outcome-is-unknown). |
-| `failed` | The device answered that it failed (`error`), or refused the command (`error_code`). |
+| `failed` | The device answered that it failed (`error`), or refused the command (`error_code`). With `not_executed: true` it was refused before it ran. See [Refused before running](/devices/reliability#refused-before-running). |
 | `denied` | A permission or input check refused it. Nothing was sent. See [Common problems](/devices/use-devices-in-workflows#common-problems). |
 | `approval_required` | The command needs a person's approval first. See [Approvals for device commands](/devices/approvals). |
 
@@ -63,17 +66,19 @@ The record of a command moves through these statuses:
 |---------------|---------|
 | `queued` | Waiting for the device to connect |
 | `sent` | Delivered to the device; no answer yet |
+| `received`, `executing` | The device has it, and is checking it or running it (journaled commands only) |
 | `done`, `failed` | The device answered |
-| `unknown` | Sent, but the answer never came |
+| `unknown` | Sent, but AgentRuntime does not know whether it ran. `unknown_reason` says why. |
 | `expired` | The device did not connect before the command's time ran out. Never sent. |
+| `superseded` | A newer command of the same name replaced it before it was sent (`desired_state` commands). Never sent. |
 
 ## When the outcome is unknown
 
-`unknown` means AgentRuntime sent the command and then lost the device before it answered. The device may have run it.
+`unknown` means AgentRuntime sent the command and then lost track of it before the device answered. The device may have run it. `unknown_reason` says what happened, for example `no_ack` (no answer in time) or `connection_lost`.
 
-When the device connects again, AgentRuntime asks it about its newest `unknown` commands (up to 32). A device that still remembers a command sends the answer it gave the first time, without running the command again, and the record becomes `done` or `failed`. The [Arduino library](/devices/arduino-library) and [`agentruntime connect`](/devices/local-mcp-servers) both do this. A command the device no longer remembers, for example after a restart, stays `unknown`.
+AgentRuntime then asks the device about it: when the device reconnects, and 30 seconds later on a live connection. The device answers from its memory or its journal, without running the command again. The record becomes `done` or `failed`, or, when the device can prove it never ran the command, the command is sent again or ends `failed` with `not_executed: true`. A command the device no longer remembers ends `unknown`, `forgotten`. The full rules are in [How unknown commands get resolved](/devices/reliability#how-unknown-commands-get-resolved).
 
-So a command that was `unknown` when the step ended can be `done` a minute later. Check it with `device_command_status` before you retry, and retry only with the same `idempotency_key`.
+So a command that was `unknown` when the step ended can be `done` a minute later. Check it with `device_command_status` before you retry, and retry only with the same `idempotency_key`. To act when a command stays uncertain for good, start a workflow from the trigger event `device_command_uncertain`.
 
 ## Check a command later
 
@@ -81,7 +86,7 @@ The Devices MCP instance has a tool for this:
 
 | Tool | Argument | Answer |
 |------|----------|--------|
-| `device_command_status` | `command_id` | The command's record: `status`, `result`, `error`, `error_code`, the arguments, who sent it, and the times `created_at`, `sent_at`, `finished_at` and `expires_at` |
+| `device_command_status` | `command_id` | The command's record: `status`, `result`, `error`, `error_code`, the arguments, who sent it, and the times `created_at`, `sent_at`, `finished_at` and `expires_at`. From protocol 2 also its delivery policy and guarantee, `unknown_reason`, `superseded_by`, `late_resolved_at` and its `attempts`. |
 
 ```json
 {
@@ -101,7 +106,7 @@ A workspace admin can read any command. Anyone else can read a command they sent
 1. Open **Devices** and click the endpoint.
 2. On the device's card, find **Command history**.
 
-It lists the commands of the last 30 days, newest first, with a status chip for each. Hover a chip to see what the status means. A queued command shows when it expires. Click **Details** to see the **Arguments** and the **Result**, and **Show more** for older commands.
+It lists the commands of the last 30 days, newest first, with a status chip for each. Hover a chip to see what the status means. A journaled command shows its stages, and a command sent more than once shows its attempts. A queued command shows when it expires. Click **Details** to see the **Arguments** and the **Result**, and **Show more** for older commands.
 
 With the API, `GET /v1/edge/resources/{id}/commands` returns the same list (scope `edge:read`). It takes `limit` (50 by default, at most 200), `cursor` (the `next_cursor` of the page before) and `status`. The [Platform MCP](/api/platform-mcp) tool is `edge_commands_list`.
 
@@ -116,6 +121,7 @@ With the API, `GET /v1/edge/resources/{id}/commands` returns the same list (scop
 ## Related
 
 - [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Command delivery and reliability](/devices/reliability)
 - [Approvals for device commands](/devices/approvals)
 - [Desired state](/devices/desired-state)
 - [Devices overview](/devices/overview)

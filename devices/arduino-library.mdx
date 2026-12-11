@@ -7,7 +7,7 @@ description: Use the AgentRuntimeEdge library on an ESP32 or a Raspberry Pi Pico
 `AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards and the Raspberry Pi Pico W and Pico 2 W. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use version 0.1.1 or later: it fixes two connection problems of 0.1.0 (an `Origin` header the router refused, and reconnects that skipped the backoff). The library is compiled for the Arduino-ESP32 core 4.0.0, and has run against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU, core 3.3.12). It has not yet been run on physical hardware.
+  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use **version 0.2.0** or later: it speaks protocol 2, the only version AgentRuntime accepts, and adds [command delivery policies](/devices/reliability) and [reliable events](/devices/events). Boards with 0.1.x must be flashed again. The library is compiled for the Arduino-ESP32 core 4.0.0. Version 0.1.x ran against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU); no version has been run on physical hardware yet.
 </Note>
 
 **What you need:**
@@ -24,13 +24,15 @@ The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by M
 arduino-cli lib install ArduinoJson WebSockets
 ```
 
-Then install `AgentRuntimeEdge` itself, version 0.1.1 or later. In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
+Then install `AgentRuntimeEdge` itself, version 0.2.0 or later. In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
 
 ```bash
-arduino-cli lib install AgentRuntimeEdge@0.1.1
+arduino-cli lib install AgentRuntimeEdge@0.2.0
 ```
 
-To install from the GitHub release instead, download `AgentRuntimeEdge-0.1.1.zip` from the [v0.1.1 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.1.1) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
+To install from the GitHub release instead, download `AgentRuntimeEdge-0.2.0.zip` from the [v0.2.0 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.2.0) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
+
+New to the library? [Get started with an ESP32](/devices/esp32-quickstart) walks through a first board step by step.
 
 The library's examples then appear under **File > Examples > AgentRuntimeEdge**.
 
@@ -137,17 +139,32 @@ r.command(name, inputSchema, actionClass, handler, description);
 | `actionClass` | `read_only`, `undoable` or `final`. See [Command classes](/devices/overview#command-classes). Without a class the command is `final`. |
 | `handler` | Your function. It gets the arguments and a result object to fill. Return `true` for success. To fail, set `result["error"] = "…"` and return `false`. |
 | `description` | Optional text that agents read to decide when to use the command |
+| `options` | Optional `EdgeCommandOptions`: the [delivery policy](/devices/reliability#declare-a-policy) (`delivery`, `maxQueueS`, `tracking`, `retry`, `maxTriggerAgeS`). Without it the policy follows the class. |
 
 Handlers run from `edge.loop()`. Keep them short: the platform waits for the answer for 10 seconds by default.
 
 What the library does for you:
 
-- **No double runs.** A workflow that retries a command sends the same command id. The library remembers the last 32 ids per device and answers a repeated id with the first answer, without running the handler again.
-- **Expiry.** Each command carries how long it may wait. If that time has passed by the time it would run, the library answers `failed` with `expired` and does not run it.
+- **No double runs.** A workflow that retries a command sends the same command id. The library remembers the last 32 ids per device in RAM, and journaled commands in its [journal](/devices/reliability#guarantees) in flash, and answers a repeated id with the first answer, without running the handler again. The journal survives a restart.
+- **Expiry.** Each command carries how long it may wait. If that time has passed by the time it would run, the library refuses it with `expired` and does not run it.
+- **Checks before running.** The library also refuses, without running, a command meant for an earlier connection (`stale_session`), an old copy of a journaled command (`stale_command`), an older command of a `desired_state` command that already ran newer (`superseded`), and a journaled command it cannot record (`journal_full`, `journal_busy`, `storage_failed`). See [Refused before running](/devices/reliability#refused-before-running).
 
 Make physical commands idempotent: **set** a value (`on: true`), never **toggle**. If the connection drops after a command was sent, the platform cannot know whether it ran, and a retry must be harmless.
 
-A new command, or a change to a command after the first connection, waits for a workspace admin's approval in the Console. Until then `edge.pending("relay1", "set_relay")` is `true` and the platform does not send that command. `edge.accepted("relay1", "set_relay")` is `true` once it can be used.
+A new command, or a change to a command after the first connection, waits for a workspace admin's approval in the Console. Until then `edge.pending("relay1", "set_relay")` is `true` and the platform does not send that command. `edge.accepted("relay1", "set_relay")` is `true` once it can be used. `edge.unavailable("relay1", "set_relay")` is `true` when the command needs a journal the board does not have.
+
+### Interrupted commands
+
+If the board loses power while a journaled command runs, it does not run it again after the restart, and AgentRuntime marks it `unknown`, `interrupted`. Register a resolver to settle it from the hardware:
+
+```cpp
+edge.onInterrupted([](const EdgeInterrupted& c) {
+  // c.id, c.resource, c.command
+  return EdgeVerdict::unknown();   // or EdgeVerdict::done("{\"dispensed\":1}") or EdgeVerdict::failed("jammed")
+});
+```
+
+It runs once for each interrupted command, from `edge.loop()`. See [Interrupted commands](/devices/reliability#interrupted-commands).
 
 ## Events
 
@@ -155,14 +172,19 @@ A new command, or a change to a command after the first connection, waits for a 
 r.event("button_pressed");                                  // any JSON object as payload
 r.event("temperature", R"({"type":"object","properties":{"c":{"type":"number"}}})");
 
+EdgeEventOptions keep;                                      // keep in flash until confirmed
+keep.durability = EdgeDurability::Persistent;
+r.event("door_opened", nullptr, "The door opened", keep);
+
 JsonDocument p;
 p["count"] = 3;
-r.emit("button_pressed", p);                                // or r.emit("button_pressed", p, "press-42")
+EdgeEmit out = r.emit("button_pressed", p);                 // or r.emit("button_pressed", p, "press-42")
+if (!out.ok()) Serial.println(out.name());
 ```
 
-Each event has a payload schema; without one, any JSON object is accepted. `emit()` sends the event with a unique key so AgentRuntime starts at most one workflow per event, even if the device sends it twice. Pass your own key as the third argument if you keep a counter in flash, so a key survives a restart. `emitJson(event, json, key)` takes the payload as a JSON string.
+Each event has a payload schema; without one, any JSON object is accepted. `emit()` puts the event in the board's outbox with a unique id, and the library sends it, and sends it again after a reconnect, until AgentRuntime confirms it. AgentRuntime stores and fires each id once. This works while the board is offline too. Pass your own key as the third argument, such as an order number, if two different events must count as one. `emitJson(event, json, key)` takes the payload as a JSON string.
 
-`emit()` returns `false` when the event was not sent. `edge.lastError()` says why: `not_connected`, `not_accepted`, `unknown_event`, `rate_limited` or `too_large`. Events are not stored on the device while it is offline.
+`EdgeEventOptions` sets `durability` (`Ram`, the default, or `Persistent`), `fallbackRam`, `overflow` (`DropOldest` or `DropNewest`) and `maxAgeS`. `emit()` returns an `EdgeEmit`: `ok()` is `true` when the event is kept until confirmed, and `name()` is the outcome, such as `persisted`, `buffered_volatile` or `rejected_capacity`. See [Reliable events and history](/devices/events) for every outcome and default.
 
 To start a workflow from an event, add a [device trigger](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event).
 
@@ -177,6 +199,8 @@ r.report(s);                                                // or r.reportJson("
 ```
 
 State is the device's current values, such as whether a relay is on or the last temperature. AgentRuntime checks each report against the state schema and keeps the latest one, which `device_state` returns. The library sends at most one report per second per device (the latest wins), and sends it again after every reconnect.
+
+To keep every change, including changes while the board is offline, call `r.stateHistory(EdgeStateHistory::Ram)` or `EdgeStateHistory::Persistent`. Each changed `report()` then goes through the outbox like an event. See [State history](/devices/events#state-history).
 
 ## Desired state
 
@@ -228,6 +252,20 @@ On the first start the board sends the provisioning key and its factory MAC addr
 
 NVS is plain flash: someone holding the board can read the secret. For production fleets, turn on ESP32 flash encryption with NVS encryption, and use an allowlist or **Admin approves** on the provisioning key.
 
+## Storage for the journal and the outbox
+
+On ESP32 the library keeps its command journal and persistent events in NVS, in their own namespaces, with no setup: 8 journal slots and 16 persistent events. A board without persistent storage has no journal, so its journaled commands are unavailable, and keeps events in RAM only.
+
+| Call | What it does |
+|------|-------------|
+| `edge.useStore(store)` | Use another `EdgeDurableStore`, such as a LittleFS file store, which allows more slots and a larger write budget. See the library README. Call before `begin()`. |
+| `edge.setJournalSlots(n)` | Journal size, 4 to 64 slots. Call before `begin()`. |
+| `edge.setOutboxCapacity(ramRecords, ramBytes, persistentSlots)` | Outbox size. Call before `begin()`. |
+| `edge.wipeDurableStore()` | Erase the journal, the outbox and the stored generation. AgentRuntime sees a [storage reset](/devices/reliability#storage-reset) at the next connection. |
+| `edge.storageHealthJson()` | The [storage health](/devices/reliability#storage-health) the board reports |
+
+Flash wears out, so writes have a budget: see [Flash wear](/devices/reliability#flash-wear).
+
 ## Over-the-air updates (ESP32)
 
 `edge.enableOta(product, signingPublicKeyPem, securityVersion)` lets the board take signed firmware updates from a rollout, and `edge.onOta(callback)` decides when one may install. See [Update firmware over the air](/devices/firmware-updates) for keys, partitions and rollouts, and the **OtaRelay** example.
@@ -239,7 +277,7 @@ NVS is plain flash: someone holding the board can read the secret. For productio
 | One message (frame) in either direction | 64 KB |
 | Messages the board can receive (commands) | 15 KB on ESP32 and Pico. The WebSocket library drops larger frames, and the connection with them. Keep command arguments small. |
 | Messages a Pico W or Pico 2 W can send | 16 KB, unless you change `EDGE_MAX_FRAME_BYTES` |
-| Events | 10 per second for each endpoint, bursts up to 50 |
+| Events | 10 per second for each endpoint, bursts up to 50. Events replayed after a reconnect: 20 per second, bursts up to 50. |
 | State reports | 1 per second for each device |
 | Capability document | 128 KB, and it must fit in one 64 KB message when the device connects |
 | Each schema | 16 KB |
@@ -258,8 +296,9 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 - **Wrong or revoked secret.** A `401` is reported to your sketch as `Unauthorized` and retried only with the full backoff, never fast. A `503` (AgentRuntime could not check the secret just now) is reported as `Unavailable` and retried the same way.
 - **Invalid declarations.** If your declarations break the rules in [Declare a device](#declare-a-device), the library does not connect and reports `InvalidCapabilities`; `edge.lastError()` names the problem.
 - **Closed by AgentRuntime.** After `rotated` or `replaced` it waits at least 30 seconds before reconnecting. After `revoked` it stops until you call `edge.setKey()` with a new secret.
-- **Restarts of the platform.** AgentRuntime restarts disconnect every device at once. The jitter spreads the reconnects out.
-- **Unknown outcomes.** After a reconnect, AgentRuntime may ask about commands whose answer it missed. The library answers from its memory of the last 32 command ids per device, without running anything again. See [When the outcome is unknown](/devices/commands#when-the-outcome-is-unknown).
+- **Restarts of the platform.** When AgentRuntime restarts, it closes each connection with the reason `server_shutdown` and a time to wait. The library waits that long and reconnects, without adding backoff. A connection refused with `503` and `Retry-After` waits that long, up to 60 seconds. See [When AgentRuntime restarts](/devices/reliability#when-agentruntime-restarts).
+- **Unknown outcomes.** AgentRuntime asks about commands whose answer it missed, after a reconnect and also on a live connection. The library answers from its journal or its memory of the last 32 command ids per device, without running anything again, and can say when it never ran a command. See [How unknown commands get resolved](/devices/reliability#how-unknown-commands-get-resolved).
+- **MQTT.** `AgentRuntimeEdgeMqtt` is the same client over MQTT, for ESP32. MQTT is not switched on at AgentRuntime yet. See [Connect over MQTT](/devices/mqtt).
 
 ### Diagnostics
 
@@ -277,14 +316,17 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 |------|---------|
 | `edge.begin(key, host = "router.agentruntime.io", port = 443, path = "/v1/edge/connect")` | Start. The connection opens from `loop()`. |
 | `edge.device(key, name)` | Declare a device; returns an `EdgeResource&` |
-| `r.command(name, inputSchema, actionClass, handler, description = nullptr)` | Declare a command |
-| `r.event(name, payloadSchema = {"type":"object"}, description = nullptr)` | Declare an event |
-| `r.state(stateSchema)` | Declare the state schema |
-| `r.emit(event, payload, key = nullptr)`, `r.emitJson(event, json, key)` | Send an event |
+| `r.command(name, inputSchema, actionClass, handler, description = nullptr, options = {})` | Declare a command, with an optional [delivery policy](/devices/reliability#declare-a-policy) |
+| `r.event(name, payloadSchema = {"type":"object"}, description = nullptr, options = {})` | Declare an event, with optional [durability](/devices/events#durability) |
+| `r.state(stateSchema)`, `r.stateHistory(history)` | Declare the state schema, and whether to keep a [state history](/devices/events#state-history) |
+| `r.emit(event, payload, key = nullptr)`, `r.emitJson(event, json, key)` | Record an event; returns an `EdgeEmit` |
 | `r.report(state)`, `r.reportJson(json)` | Report the current state |
 | `r.onDesired(handler)` | Apply the [desired state](#desired-state) |
 | `edge.loop()` | Call often from `loop()` |
-| `edge.ready()`, `edge.stopped()`, `edge.accepted(device, command)`, `edge.pending(device, command)` | Connection and approval state |
+| `edge.ready()`, `edge.stopped()`, `edge.accepted(device, command)`, `edge.pending(device, command)`, `edge.unavailable(device, command)` | Connection and approval state |
+| `edge.onInterrupted(resolver)` | Settle [interrupted commands](#interrupted-commands) after a restart |
+| `edge.idle()`, `edge.sleep(seconds)` | Sleepy boards: nothing left to send, and tell AgentRuntime the board sleeps. See [Sleepy devices](/devices/mqtt#sleepy-devices). |
+| `edge.useStore(store)`, `edge.setJournalSlots(n)`, `edge.setOutboxCapacity(…)`, `edge.wipeDurableStore()` | [Storage for the journal and the outbox](#storage-for-the-journal-and-the-outbox) |
 | `edge.onStatus(cb)`, `edge.setLogger(fn)`, `edge.lastError()` | Diagnostics |
 | `edge.setKey(key)`, `edge.setFirmwareVersion(fw)`, `edge.end()` | Change the secret, report a firmware version, disconnect |
 | `edge.beginProvisioned(provisioningKey, host, port)` | Start with the stored secret, or get one with a [provisioning key](#many-boards-provisioning) (ESP32) |
@@ -303,6 +345,9 @@ Point the device at it with `edge.transport().useTls(false)` and `edge.begin("ar
 
 ## Related
 
+- [Get started with an ESP32](/devices/esp32-quickstart)
+- [Command delivery and reliability](/devices/reliability)
+- [Reliable events and history](/devices/events)
 - [Update firmware over the air](/devices/firmware-updates)
 - [Secure your device fleet](/devices/hardening)
 - [Connect a device](/devices/connect-a-device)
