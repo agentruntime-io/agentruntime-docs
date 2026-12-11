@@ -1,0 +1,345 @@
+---
+title: Command delivery and reliability
+sidebarTitle: Delivery and reliability
+description: Choose how each device command is delivered, see what AgentRuntime guarantees about it, and learn how commands with an unknown outcome are resolved after a drop, a restart or a power cut.
+---
+
+A command to a device can go wrong in many places: the connection drops, the board loses power halfway through, or AgentRuntime restarts. This page explains what AgentRuntime promises in each case, and how you choose the promise each command needs.
+
+The rule behind all of it: **when AgentRuntime cannot keep a guarantee, it refuses to run the command or it reports the outcome as uncertain.** It never quietly gives a weaker guarantee than the one you declared.
+
+<Note>
+  Everything on this page applies from **protocol 2**: the Arduino library [AgentRuntimeEdge](/devices/arduino-library) 0.2.0 and the [MicroPython package](/devices/micropython) 0.2.0 or later. Earlier library versions cannot connect to AgentRuntime any more: flash 0.2.0 before you connect a board.
+</Note>
+
+## Delivery policies
+
+Each command has a **delivery policy**: one of four presets. You declare it in the firmware, next to the command's class.
+
+| Policy | When the device is offline | Order | What the device remembers | AgentRuntime sends it again | Use it for |
+|--------|---------------------------|-------|---------------------------|-----------------------------|-----------|
+| `online_only` | Refused at once (`not_connected`) | Any | The last 32 command ids per device, in RAM | Never | Reads, and actions that are unsafe or useless if late: unlock, dispense, stop a motor |
+| `queue_until_expiry` | Waits, up to `max_queue_s` | Oldest first, per device | The last 32 command ids per device, in RAM | Only after proof that it did not run | Commands that are safe to run late |
+| `desired_state` | Waits, up to `max_queue_s` | Only the newest of the same command runs | The last 32 command ids per device, in RAM | Also after an uncertain attempt, because running it twice is harmless | "Set to this value" commands, where only the last request matters |
+| `confirmed` | Refused at once, unless `max_queue_s` is above 0 | Oldest first, per device | Every command, in a **journal** in flash that survives a restart | Only after proof that it did not run | One-shot physical actions that must never run twice, and whose outcome must be tracked |
+
+For a state made of several fields, use [desired state](/devices/desired-state) instead of a `desired_state` command.
+
+### Defaults by class
+
+A command with no delivery policy gets one from its [class](/devices/overview#command-classes):
+
+| Class | Default policy | Why |
+|-------|---------------|-----|
+| `read_only` | `online_only` | A late read is a stale read |
+| `undoable` | `queue_until_expiry`, waits up to 3600 s | It can be undone. The caller still has to ask for queueing with `queue_for_s`. |
+| `final`, or no class | `confirmed`, `max_queue_s` 0 | It cannot be undone, so it must not run late, and its outcome must be tracked |
+
+### Declare a policy
+
+In the capability document, each command can carry these fields. The libraries build them from your declarations.
+
+| Field | Values | Default |
+|-------|--------|---------|
+| `delivery` | `online_only`, `queue_until_expiry`, `desired_state`, `confirmed` | From the class (above) |
+| `max_queue_s` | `0` to `86400`. Must be `0` or left out with `online_only`. | `3600` for `queue_until_expiry` and `desired_state`, `0` for `confirmed` |
+| `tracking` | `journal`: keep this command in the device's journal, whatever the policy | From the policy |
+| `retry` | `never`: AgentRuntime never sends it again on its own | From the policy |
+| `max_trigger_age_s` | `1` to `86400`. See [Stale trigger events](#stale-trigger-events). | No limit |
+
+```json
+"commands": {
+  "dispense":  {"class": "final",    "delivery": "confirmed", "max_trigger_age_s": 120},
+  "set_relay": {"class": "undoable", "delivery": "desired_state", "max_queue_s": 3600, "tracking": "journal"},
+  "read_temp": {"class": "read_only"}
+}
+```
+
+`tracking` and `retry` can only make a policy **stricter**. Anything looser is refused with `invalid_capabilities`, and the device does not connect until you fix it.
+
+In the Arduino library, pass the fields as the command's last argument:
+
+```cpp
+EdgeCommandOptions once;
+once.delivery = "confirmed";
+once.maxTriggerAgeS = 120;
+r.command("dispense", schema, "final", handler, "Dispense one item", once);
+```
+
+Changes to a policy follow the [approval rules](/devices/overview#approval-of-capability-changes): a looser policy (a longer `max_queue_s`, giving up the journal, a looser retry or order) waits for an admin's approval like a changed command, and the old policy stays in force until then. A stricter or equal policy is accepted at once.
+
+## Guarantees
+
+Each command shows the **guarantee** AgentRuntime can actually give on this device right now:
+
+| Guarantee | Meaning |
+|-----------|---------|
+| `journaled` | The device keeps the command in its journal in flash. A repeat never runs twice, even across a restart, and AgentRuntime can prove whether it ran. |
+| `journaled (degraded)` | Journaled, but the device reports its journal full or its storage failing. New journaled commands may be refused until that clears. See [Storage health](#storage-health). |
+| `volatile` | The device remembers recent commands in RAM only. A restart forgets them. |
+| `accepted_volatile` | The command needs a journal, the device has none, and an admin accepted the weaker guarantee for this command |
+| `unavailable` | The command needs a journal and the device has none. It cannot be used. |
+
+The guarantee is in the Console (the **Delivery** column on the device page), in `devices_list` and `device_state`, and in every `device_command` answer, so agents and workflows see it too.
+
+### Commands that need a journal
+
+A command whose policy uses the journal (`confirmed`, or any command declared with `tracking: journal`) needs a device that can store one: see [Which boards have a journal](#which-boards-have-a-journal). On a device without one:
+
+- The command stays in the device's description, but it is **unavailable**, with the reason `journal_required`.
+- `device_command` answers `denied` with the reason `guarantee_unavailable`. Nothing is written or sent.
+- The device's other commands, events and state keep working.
+
+A workspace admin can accept the weaker guarantee for one command: on the device page, click **Accept weaker guarantee** next to it. The command then behaves like `online_only`, and its guarantee reads `accepted_volatile`. The change is recorded in the audit log.
+
+### Which boards have a journal
+
+| Board or client | Journal | Notes |
+|-----------------|---------|-------|
+| ESP32, Arduino library | Yes, 8 slots in NVS (4 to 64) | Or 16 slots with the opt-in LittleFS file store |
+| Raspberry Pi Pico W or Pico 2 W, Arduino library | Only with LittleFS | Choose a **Flash Size** with a file system in the board menu. Without one, journaled commands are unavailable. |
+| MicroPython (ESP32, Pico W) | Yes, 16 slots in files | |
+| `agentruntime connect` | Yes, 64 slots | In `journal.json` next to its config |
+
+## Deadlines and queueing
+
+### How long a command may wait
+
+`device_command` takes `queue_for_s`, how long the command may wait for an offline device. AgentRuntime applies the smaller of what you ask and the command's `max_queue_s`:
+
+| Policy | Applied wait |
+|--------|-------------|
+| `online_only`, or `confirmed` with `max_queue_s` 0 | 0: an offline device answers `not_connected` |
+| Any other | The smaller of `queue_for_s` and `max_queue_s` |
+| `desired_state` with no `queue_for_s` at all | `max_queue_s` (a `queue_for_s` of `0` still means no wait) |
+
+A longer request is **shortened, not refused**. The answer says so: `queue_for_s` holds the wait applied and `queue_clamped` is `true`.
+
+### Three deadlines
+
+| Deadline | Set by | What happens when it passes |
+|----------|--------|-----------------------------|
+| **Send by** (`expires_at`) | The applied wait, or `expires_in_s` (60 s by default) when there is none. `valid_until` can make it earlier. | AgentRuntime never sends the command after it. The command becomes `expired`. |
+| **Start by** (`ttl_ms` on the device) | The smaller of `timeout_s` and the time left until **send by** | The device refuses it with `expired` and does not run it. So a command never starts much later than its **send by** time. |
+| **Answer by** (`timeout_s`) | `timeout_s`, from sending | `device_command` stops waiting. The command can still finish; see [What happened to a command](#what-happened-to-a-command). |
+
+`valid_until` is an optional input of `device_command` and `device_command_batch`: an RFC 3339 time after which the command must not run. Use it for "only before 18:00" or "not after the end of this run".
+
+There is no "run at a set time" policy. Boards keep no reliable clock, so they cannot enforce one. To run a command at a set time, start a workflow with a schedule trigger and send the command from it.
+
+### Stale trigger events
+
+A device event fresh enough to start a workflow does not make every later step safe. If a run was started by a trigger and the command declares `max_trigger_age_s`, `device_command` checks the age of the event that started the run:
+
+- older than the limit: `denied`, reason `stale_trigger_event`;
+- age unknown (the device could not say when it happened): also `denied` while a limit is set.
+
+Runs not started by a trigger are not affected. To stop old events from starting runs in the first place, see [Old events](/devices/events#old-events-and-triggers).
+
+### Admin settings per command
+
+Workspace admins can tighten each command, never loosen it. Open the endpoint, then the command's settings, next to its [approval settings](/devices/approvals):
+
+| Setting | Effect |
+|---------|--------|
+| **Max queue** | A lower `max_queue_s`. `0` means the command never waits. |
+| **Max trigger age** | A lower `max_trigger_age_s` |
+| **Accept weaker guarantee** | See [Commands that need a journal](#commands-that-need-a-journal) |
+
+With the API, use `PUT /v1/edge/resources/{id}/commands/{command}/policy` with `max_queue_s`, `max_trigger_age_s` or `accept_volatile`. The Platform MCP tool is `edge_command_policy_set`. The answer's `effective` block shows the result: the policy, `max_queue_s` and where it came from, the guarantee and `max_trigger_age_s`.
+
+### Only the newest runs (`desired_state`)
+
+For a `desired_state` command, a newer command of the same name on the same device replaces older ones:
+
+- Older commands still waiting become `superseded` and are never sent. `superseded_by` names the newer command.
+- An older command is never sent once a newer one has been sent or has run.
+- The device itself refuses an older command that arrives after a newer one (`superseded`).
+- An older command whose outcome is `unknown` stays `unknown`: it may have run before the newer one.
+
+### Online-only commands stay with their connection
+
+A command that may not wait is tied to the connection it was meant for. If the device reconnects before the command is sent, the command fails with `not_connected` instead of running on the new connection. A batch of commands to online devices follows the same rule.
+
+## What happened to a command
+
+### Statuses
+
+A command's record has one of these statuses. `device_command_status` returns it, and the device page's **Command history** shows it.
+
+| Status | Meaning |
+|--------|---------|
+| `queued` | Waiting for the device to connect |
+| `sent` | Sent to the device; no answer yet |
+| `received` | The device has it and is checking it (journaled commands only) |
+| `executing` | The device committed to run it and is running it (journaled commands only) |
+| `done` | The device ran it. `result` holds its answer. |
+| `failed` | The device answered that it failed. With `not_executed: true`, the device or AgentRuntime refused it **before it ran**, and `error_code` says why. |
+| `unknown` | The command was sent, and AgentRuntime does not know whether it ran. `unknown_reason` says why. |
+| `expired` | Its **send by** time passed before it could be sent. It never ran. |
+| `superseded` | A newer command of the same name replaced it before it was sent. It never ran. |
+
+### Stages
+
+A journaled command reports its progress: `received` when the device has it, then `executing` once the device has written to its journal that it is about to run it. If `device_command` stops waiting after a stage, it answers `received` or `executing` instead of `unknown`, because AgentRuntime knows the device has the command. The final answer follows. Commands that are not journaled report no stages.
+
+### Refused before running
+
+These codes mean the command **did not run**. The record is `failed` with `not_executed: true`:
+
+| `error_code` | Why |
+|--------------|-----|
+| `expired` | It arrived after its **start by** time |
+| `stale_session` | It was meant for an earlier connection of the device |
+| `stale_command` | A journaled command older than the newest one in the device's journal: a late or repeated copy |
+| `superseded` | A newer command of the same name already ran |
+| `journal_full` | No journal slot is free to reuse |
+| `journal_busy` | The device's flash write budget is spent for now |
+| `storage_failed` | Writing to the journal failed |
+| `not_executed` | The device answered, when asked later, that it never ran it |
+
+For a command that may still wait (any policy except `online_only`, with a wait above 0), AgentRuntime sends it again after `stale_session`, `journal_busy` or `storage_failed`, as a new attempt.
+
+### Unknown outcomes
+
+`unknown` comes with a reason. Some reasons are **final**: AgentRuntime has stopped trying to find out.
+
+| `unknown_reason` | When | Final |
+|------------------|------|:-----:|
+| `no_ack` | The wait ended and the connection is still up | |
+| `connection_lost` | The connection dropped while AgentRuntime waited | |
+| `router_shutdown` | AgentRuntime restarted while the command was running. See [When AgentRuntime restarts](#when-agentruntime-restarts). | |
+| `session_ended` | The device reconnected while the command was open | |
+| `no_report` | The command was open for its timeout plus two minutes, with no news and no new connection | |
+| `forgotten` | The device answered that it does not remember the command | ✓ |
+| `interrupted` | The device restarted while running it. See [Interrupted commands](#interrupted-commands). | ✓ |
+| `unanswered` | The device was asked three times and never answered | ✓ |
+
+When a command becomes final `unknown`, the trigger event `device_command_uncertain` fires, with `command_id`, `device_id`, `endpoint_id`, `command`, `unknown_reason`, `tracking`, `sent_at` and `occurred_at`. Use it to alert a person, or to start a workflow that checks the hardware.
+
+### Attempts
+
+A command can be sent more than once, for example after the device proved it never got it. The command keeps one id and one final outcome. Each send is an **attempt**, with its own number, the connection it went out on, its last stage and how it ended (`done`, `failed`, `refused`, `unknown`, `not_delivered`, `superseded` or `late_resolved`). `device_command_status` lists the attempts under `attempts`, and the Console shows them in the command's details. Attempts are kept with the command, for 30 days.
+
+## How unknown commands get resolved
+
+AgentRuntime asks the device about every command whose outcome it does not know. The device answers from its journal or its memory, **without running anything again**.
+
+**When it asks:**
+
+- **After a reconnect.** Commands still open from the previous connection become `unknown` (`session_ended`). The device is then asked about all non-final `unknown` commands, oldest first, 32 at a time, until none are left.
+- **On a live connection.** A command that ended `unknown` with `no_ack` is asked about again 30 seconds later, without waiting for a reconnect.
+
+**What the device can answer, and what AgentRuntime does:**
+
+| The device answers | The command becomes |
+|--------------------|---------------------|
+| It ran, with its stored answer | `done` or `failed` |
+| It is still running | `executing`; the answer follows |
+| It restarted while running it | `unknown`, `interrupted` (final) |
+| It never ran it (it can prove this) | Sent again as a new attempt, if the policy allows and the command may still wait. Otherwise `failed`, `not_executed: true`. |
+| It does not remember it | `unknown`, `forgotten` (final). A `desired_state` command that may still wait is sent again instead. |
+
+A device can prove a command never ran when the command is not in its journal and is newer than every entry the journal has let go of, or, for commands kept in RAM, when the command belongs to the device's current run and is newer than every command it saw in that run. After a restart or a full journal, it can only say "I don't remember".
+
+A question counts only when the device clearly got the chance to answer. After three such questions without an answer, the command is `unknown`, `unanswered` (final).
+
+**Late answers still count.** A final `unknown` (`forgotten`, `unanswered`, `no_report`) can still become `done` or `failed` if the device later sends real evidence of the outcome. The record keeps its `unknown_reason` and gains `late_resolved_at`. Nothing ever turns an `unknown` into "did not run": no answer is not proof.
+
+**`desired_state` commands** are sent again after an uncertain attempt (`no_ack`, `connection_lost`, `router_shutdown`, `session_ended`) while they may still wait and no newer command of the same name exists, because running them twice is harmless.
+
+### Interrupted commands
+
+The device writes to its journal before it runs a journaled command, and again after. If it loses power in between, it finds the half-finished entry when it starts again. It does **not** run the command again, and AgentRuntime marks it `unknown`, `interrupted`.
+
+You can often find out what really happened from the hardware: a counter, a position sensor, a door switch. Register a **resolver**. It runs once for each interrupted command after a restart, and may say done, failed or "don't know":
+
+```cpp
+edge.onInterrupted([](const EdgeInterrupted& c) {
+  if (strcmp(c.command, "dispense") == 0) {
+    return dispensedCounterMoved() ? EdgeVerdict::done() : EdgeVerdict::failed("not_dispensed");
+  }
+  return EdgeVerdict::unknown();
+});
+```
+
+A verdict is stored in the journal and sent to AgentRuntime, which resolves the command to `done` or `failed`. In MicroPython the resolver is a function decorated with `@edge.on_interrupted`.
+
+If the device ran a command but could not write its outcome to flash, it still sends its answer at once, marked `recorded: false`. If that answer is lost too, the command reads `interrupted` after a restart. It is never reported as `failed` on a guess.
+
+### Where exactly-once is not possible
+
+| Case | What happens |
+|------|-------------|
+| Power lost while a journaled command runs | `unknown`, `interrupted`. Never run again. A resolver can settle it. |
+| A command that is not journaled, after a device restart | The device forgot it. AgentRuntime sends it again only with proof it did not run, or for `desired_state` commands. Use `confirmed` when it matters. |
+| Too many journaled commands waiting to be cleared | New ones are refused with `journal_full`. They never run blind. |
+| Flash erased, firmware reflashed with an erase, or a new board | Old commands answer `forgotten`. See [Storage reset](#storage-reset). |
+| A copied device secret on a second board | The newest connection wins. AgentRuntime cannot tell a copy from the real board. |
+| Events | See [Reliable events](/devices/events#what-is-guaranteed) |
+
+## When AgentRuntime restarts
+
+AgentRuntime restarts the service that holds device connections, for example to release an update. It does this in a set order, so nothing that could be saved is lost:
+
+1. It stops taking new connections (a device trying to connect gets `503` with `Retry-After`) and stops sending new commands. A command for a device on this service gets `not_connected`, or waits if its policy allows.
+2. Commands already sent get about 10 more seconds to answer. Events, stages and answers keep flowing.
+3. Commands still open become `unknown`, `router_shutdown`, keeping their last stage. They are resolved when the device reconnects, as above.
+4. Every device gets a close message with the reason `server_shutdown` and a time to wait before reconnecting, spread over about 20 seconds so they do not all reconnect at once.
+
+On the device, the libraries wait the time they were given, then reconnect. Events the device sent but AgentRuntime had not yet confirmed stay in the device's outbox and are sent again.
+
+A restart does not fire `device_disconnected`. If the device is still offline two minutes later, `device_disconnected` fires then, with the reason `server_shutdown`.
+
+## The device's own storage
+
+### Storage reset
+
+Each endpoint has a **generation** number. AgentRuntime raises it when a device comes back with its storage wiped: a factory reset, a reflash that erased flash, or a replaced board. It detects this when the device connects and its stored journal or generation no longer matches.
+
+When the generation goes up:
+
+- The endpoint page shows **Storage reset detected**, with the time. The change is recorded in the audit log. No approval is needed.
+- Commands, events and state work at once.
+- Old commands whose outcome was unknown answer `forgotten`.
+- Events from the old generation that arrive late are stored in the [event history](/devices/events#event-history), marked `stale_generation`. They start no workflows and do not change the device's state.
+
+Rotating or re-keying the endpoint's secret does not change the generation: the secret is not storage. To reset a board's storage on purpose, call `edge.wipeDurableStore()`.
+
+### Storage health
+
+Devices with a journal or a persistent outbox report the health of their storage when they connect, and again as it changes: at most every 5 minutes, and at once when a problem starts or clears. The device page shows it on a **Storage** card, and `devices_list` and `device_state` include it.
+
+| Field | Meaning |
+|-------|---------|
+| `persistent` | Whether the device has persistent storage at all |
+| `journal` | Slots, free slots, `blocked` (commands running, or interrupted and not yet resolved) and `evicted_unretired` |
+| `outbox` | Records waiting to be confirmed, and capacity, in RAM and in flash |
+| `budget` | Flash writes left this hour, and the hourly budget |
+| `oldest_undelivered_s` | Age of the oldest event not yet confirmed |
+| `dropped_total`, `fallbacks_total`, `write_failures` | Counters since the device started |
+| `degraded` | Problems now: `budget_low` (under 10% left), `budget_exhausted`, `journal_full`, `storage_failed`, `outbox_full` |
+
+While `journal_full` or `storage_failed` is listed, journaled commands show the guarantee `journaled (degraded)`.
+
+### Flash wear
+
+Flash wears out with writes, so each device has a **write budget**, shared by the journal and persistent events:
+
+| Store | Budget |
+|-------|--------|
+| ESP32 NVS (the default) | 60 writes an hour, bursts of 20 |
+| LittleFS file store (ESP32 or Pico with the Arduino library, and MicroPython) | 1200 writes an hour, bursts of 60 |
+
+A journaled command reserves 2 writes before it runs; a persistent event costs 2. When the budget is spent, journaled commands are refused with `journal_busy` and persistent events with `rejected_budget`. Both mean nothing ran or was kept, so you can see it instead of losing it silently.
+
+By our estimate from the NVS layout, an ESP32 writing the full 60 times an hour lasts at least 10 years. This is an estimate, not yet measured on a board.
+
+## Related
+
+- [Reliable events and history](/devices/events)
+- [Queued commands and command history](/devices/commands)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Approvals for device commands](/devices/approvals)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Device compatibility and porting](/devices/compatibility-and-porting)

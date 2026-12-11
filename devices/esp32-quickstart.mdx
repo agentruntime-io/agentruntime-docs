@@ -1,0 +1,250 @@
+---
+title: Get started with an ESP32
+sidebarTitle: ESP32 quick start
+description: From an empty ESP32 to a board that workflows and agents can command, step by step, with a sketch to start from and fixes for the usual problems.
+---
+
+This page takes you from a bare ESP32 to a board that a workflow can switch and whose button starts a workflow. It brings together what you need from the other devices pages, in order. You can also hand this page to a coding assistant, together with a sentence about your board and what it should do, and let it write the sketch.
+
+<Note>
+  This guide uses the Arduino library **AgentRuntimeEdge 0.2.0** (protocol 2). Earlier versions cannot connect to AgentRuntime any more. So far the library has run against AgentRuntime only on an emulated ESP32 (Wokwi and Espressif QEMU), not on a physical board.
+</Note>
+
+## What you need
+
+| | Notes |
+|--|-------|
+| A workspace where you are an owner or admin (`tenant_admin`) | Only they can add endpoints, approve commands and add grants. [Open the Console](https://console.agentruntime.io). |
+| An ESP32 board | A classic ESP32, such as an ESP32 DevKitC. For a Raspberry Pi Pico W, see [Pico W and Pico 2 W](/devices/arduino-library#raspberry-pi-pico-w-and-pico-2-w). No board yet? See [Try it in a simulator](#try-it-in-a-simulator). |
+| A USB cable that carries data | Some cables only charge. Some boards also need the CP210x or CH340 USB driver on your computer. |
+| 2.4 GHz Wi-Fi with internet access | The ESP32 has no 5 GHz radio. The board only connects out, to `router.agentruntime.io` on port 443. Networks with a login page or WPA2-Enterprise need extra code. |
+| Arduino IDE 2 or `arduino-cli` | With the **esp32** board package by Espressif. The library is compiled for core 4.0.0; other versions are untested. |
+| A short plan | Which **commands** the cloud may send the board, which **events** the board sends, what **state** it reports, and which pins each uses |
+
+Optional: connect your AI assistant to the [Platform MCP](/api/platform-mcp) (`https://mcp.agentruntime.io/mcp`). It can then add the endpoint, the trigger and the workflow for you.
+
+## 1. Install the tools
+
+In the Arduino IDE, open **Boards Manager**, install **esp32** by Espressif, then open **Library Manager** and install **AgentRuntimeEdge** 0.2.0. It brings ArduinoJson and WebSockets with it.
+
+With `arduino-cli`:
+
+```bash
+arduino-cli core install esp32:esp32
+arduino-cli lib update-index
+arduino-cli lib install AgentRuntimeEdge@0.2.0
+```
+
+## 2. Add an endpoint
+
+1. In the Console, open **Devices** and click **Add endpoint**.
+2. Enter a name, keep the kind **Device**, and click **Add endpoint**.
+3. Copy the secret (`are_ep_…`). It is shown only once.
+4. Click **Done, I saved the secret**.
+
+The first endpoint also sets up the workspace's **Devices** MCP instance, which workflows and agents use to reach boards. Details: [Connect a device](/devices/connect-a-device).
+
+<Warning>
+  The secret works like a password. Paste it into your sketch yourself, never into a chat with an assistant, and keep it out of Git and public simulator projects. Use one endpoint for each board: two boards with the same secret keep pushing each other off.
+</Warning>
+
+## 3. Write the sketch
+
+Keep the secret and Wi-Fi password in their own file, and add that file to `.gitignore`.
+
+`secrets.h`:
+
+```cpp
+#pragma once
+#define WIFI_SSID "your-2.4-ghz-network"
+#define WIFI_PASS "your-wifi-password"
+#define EDGE_KEY  "are_ep_..."   // from Add endpoint, shown once
+```
+
+`blink_board/blink_board.ino` switches the on-board LED and reports presses of the **BOOT** button. Change the pins, commands, events and state to fit your board.
+
+```cpp
+#include <WiFi.h>
+#include <AgentRuntimeEdge.h>
+#include "secrets.h"
+
+const int LED = 2;      // on-board LED on many ESP32 boards
+const int BUTTON = 0;   // the BOOT button
+
+AgentRuntimeEdge edge;
+EdgeResource* board;
+bool led = false;
+bool ledChanged = true;  // report the state once at start
+int presses = 0;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED, OUTPUT);
+  pinMode(BUTTON, INPUT_PULLUP);
+
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  while (WiFi.status() != WL_CONNECTED) delay(100);
+
+  edge.begin(EDGE_KEY);
+  edge.setFirmwareVersion("blink-board-1.0");
+  edge.onStatus([](EdgeStatus s, const char* detail) {
+    Serial.printf("edge: %s %s\n", edgeStatusName(s), detail);
+  });
+
+  board = &edge.device("board1", "Desk ESP32");
+  board->command("set_led",
+      R"({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"],"additionalProperties":false})",
+      "undoable",
+      [](JsonObject args, JsonObject result) {
+        led = args["on"];                    // set the value, never toggle
+        digitalWrite(LED, led ? HIGH : LOW);
+        ledChanged = true;
+        result["led"] = led;
+        return true;                         // to fail: result["error"] = "reason"; return false;
+      },
+      "Turn the board's LED on or off.");
+  board->event("button_pressed",
+      R"({"type":"object","properties":{"count":{"type":"integer"}}})",
+      "Someone pressed the BOOT button.");
+  board->state(R"({"type":"object","properties":{"led":{"type":"boolean"}}})");
+}
+
+void loop() {
+  edge.loop();   // connects, reconnects, runs commands, sends events: call it on every pass
+
+  static int last = HIGH;
+  static uint32_t changedAt = 0;
+  int now = digitalRead(BUTTON);
+  if (now != last && millis() - changedAt > 30) {   // ignore contact bounce
+    changedAt = millis();
+    if (now == LOW) {
+      JsonDocument p;
+      p["count"] = ++presses;
+      EdgeEmit out = board->emit("button_pressed", p);
+      if (!out.ok()) Serial.printf("event not kept: %s\n", out.name());
+    }
+    last = now;
+  }
+
+  if (ledChanged) {
+    JsonDocument s;
+    s["led"] = led;
+    board->report(s);   // at most once a second; sent again after every reconnect
+    ledChanged = false;
+  }
+}
+```
+
+Compile and upload:
+
+```bash
+arduino-cli compile --fqbn esp32:esp32:esp32 blink_board
+arduino-cli upload  --fqbn esp32:esp32:esp32 -p <port> blink_board
+arduino-cli monitor -p <port> -c baudrate=115200
+```
+
+`arduino-cli board list` shows the port.
+
+**What you should see:** the serial monitor prints `edge: connecting`, `edge: connected` and then `edge: ready`. In the Console the endpoint shows **Online**, with the device **Desk ESP32**, the command `set_led` and the event `button_pressed`.
+
+## Rules for good firmware
+
+- **Never block `loop()`.** Call `edge.loop()` on every pass and use `millis()` timers instead of long `delay()` calls. Start a timed action, such as a blink, from `loop()`, not from inside a command handler.
+- **Commands set values; they do not toggle.** Use `{"on": true}`, not "toggle". The library answers a repeated command from memory without running it again, but after a dropped connection AgentRuntime may not know whether a command ran, and a set is harmless to repeat.
+- **Pick each command's class with care.** See [Command classes](/devices/overview#command-classes).
+  - `read_only` reads and changes nothing.
+  - `undoable` makes a change you can reverse, such as a relay or an LED.
+  - `final` cannot be undone, such as unlocking or dispensing. A `final` command **waits for a person's approval and then runs**: a workflow step waits for the approval, and an agent shows an approval card. It is also delivered only while the board is online, and tracked in the board's journal. See [Approvals](/devices/approvals) and [Command delivery](/devices/reliability).
+- **Give every command a strict input schema** (`required`, `additionalProperties: false`, `enum`, `maxLength`) and a clear description. Agents read the description to decide when to use a command.
+- **Settle your command list before the first connection.** Everything is accepted on the first connection. A command added or changed later waits for an admin to approve it on the endpoint page under **Waiting for approval**. A connected board learns of the approval at once; a board that is offline learns of it when it connects. New events and state fields need no approval.
+- **Names** of devices, commands and events match `^[a-z][a-z0-9_]{0,62}$`.
+- **Keep messages small.** A command larger than 15 KB drops the board's connection. Events are limited to 10 a second (bursts of 50), and state to one report a second for each device.
+- **Check what `emit()` returns.** The board keeps events while it is offline and sends them when it reconnects. Events are kept in RAM unless you declare them `persistent`. See [Reliable events](/devices/events).
+- **Mind the flash space.** The library and a small sketch use close to 90% of the default 1.25 MB app partition. If your sketch does not fit, choose another **Tools > Partition Scheme**:
+  - **Minimal SPIFFS** (1.9 MB for the app, two app slots): `--fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs`
+  - **Huge APP** (3 MB for the app, one slot): `--fqbn esp32:esp32:esp32:PartitionScheme=huge_app`
+- **Many boards** can share one firmware image with a provisioning key and `edge.beginProvisioned(...)`. See [Provisioning](/devices/provisioning).
+
+## 4. Use the board from AgentRuntime
+
+### Send a command from a workflow
+
+Add an `mcp` step on the **Devices** instance with the tool `device_command`:
+
+```json
+{
+  "id": "led-on",
+  "type": "mcp",
+  "name": "Turn the LED on",
+  "instance_id": "YOUR_DEVICES_INSTANCE_ID",
+  "tool_name": "device_command",
+  "tool_args": {
+    "device_id": "res_…",
+    "command": "set_led",
+    "args": { "on": true },
+    "idempotency_key": "led-on-{{input.run_id}}"
+  },
+  "timeout_s": 30
+}
+```
+
+Find the `device_id` with `devices_list`. The answer's `status` is `done` when the board ran it. To reach a board that may be offline, add `queue_for_s`: the answer is then `queued`, and the command is sent when the board connects, or ends `expired` if it does not connect in time. Every status is explained in [Use a device in a workflow](/devices/use-devices-in-workflows#outcomes).
+
+### Start a workflow from the button
+
+Add a device trigger to the workflow: in Workflow Studio, **Setup**, **Triggers**, **In an app you connected**, then **Devices**, the event `device_event`, and filter on the device and `button_pressed`. With the API or the Platform MCP `triggers_create`:
+
+```json
+{
+  "kind": "connector",
+  "event": "device_event",
+  "source": { "server_id": "devices" },
+  "filter": { "device_id": ["res_…"], "event": ["button_pressed"] }
+}
+```
+
+The run's input holds the device, the event and its `payload`, so `{{input.payload.count}}` is the press count. See [Start a workflow from a device event](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event).
+
+### Let an agent use it
+
+On the agent's page, add **Devices** under **Connectors**, then add a grant for the agent on the device: open the endpoint, the device's card, **Access**, **Add grant**. Workspace admins need no grant; every other workflow, agent, project or person does. See [Grants](/devices/overview#grants).
+
+## Try it in a simulator
+
+[Wokwi](https://wokwi.com) simulates an ESP32 with the Wi-Fi network `Wokwi-GUEST` and no password.
+
+- The **Wokwi for VS Code** extension builds the sketch on your computer, with the libraries you installed.
+- The browser version at wokwi.com can use only the libraries in Wokwi's own list, which may not have the current version yet.
+- Wokwi sends the board's traffic through its public gateway, so use an endpoint you can throw away, and revoke it afterwards.
+
+The library's `RelayButton` example includes a Wokwi project.
+
+## When it does not work
+
+| What you see | Cause and fix |
+|--------------|---------------|
+| No `edge:` lines at all | Wi-Fi never connected: check the name and password, and that the network has 2.4 GHz |
+| `edge: unauthorized` | The secret is wrong, was rotated, or the endpoint was revoked. Rotate it in the Console and flash the new one. |
+| `edge: unavailable` | AgentRuntime could not check the secret just now. The board tries again on its own. |
+| `edge: invalid_capabilities` | A name or schema breaks the rules; `edge.lastError()` says which. The board does not connect until you fix it. |
+| `edge: connected`, but never `edge: ready`, then reconnects | The board may run a library older than 0.2.0, which AgentRuntime no longer accepts. Update the library and flash again. |
+| Online and offline, over and over | Two boards use the same secret. Give each board its own endpoint. |
+| `device_command` answers `denied` with `unknown_command` | The command is not approved yet. Approve it on the endpoint page under **Waiting for approval**; a connected board can use it at once. |
+| `device_command` answers `denied` with `no_grant` or `invalid_args` | Add a grant for the caller, or fix the arguments (`arg_errors` lists them) |
+| `device_command` answers `denied` with `guarantee_unavailable` | The command needs a journal and the board has no persistent store. See [Commands that need a journal](/devices/reliability#commands-that-need-a-journal). |
+| `device_command` answers `approval_required` | The command is `final`, or a workspace setting asks for approval. It runs once a person approves. |
+| `device_command` answers `unknown` | The board did not answer in time: look for long `delay()` calls or a slow handler. Check later with `device_command_status`; see [Unknown outcomes](/devices/reliability#unknown-outcomes). |
+| Upload fails, or no port | Use a data cable, install the USB driver, or hold **BOOT** while the upload starts |
+| `Sketch too big` | Choose a larger partition scheme (see the rules above) |
+
+<Note>
+  Over-the-air firmware updates are not available yet. Update boards over USB for now.
+</Note>
+
+## Next steps
+
+- [Write firmware with the Arduino library](/devices/arduino-library): the full library reference
+- [Command delivery and reliability](/devices/reliability)
+- [Reliable events and history](/devices/events)
+- [Approvals for device commands](/devices/approvals)
+- [The library on GitHub](https://github.com/agentruntime-io/edge-arduino), with its examples
