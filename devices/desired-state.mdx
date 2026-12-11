@@ -1,0 +1,144 @@
+---
+title: Desired state
+description: Tell a device what state it should have, from a workflow, an agent or the Console. The device applies it when it can and reports back.
+---
+
+A **desired state** is the state you want a device to have, such as `{"relay": true}`. You set it once. AgentRuntime tells the device at once if it is online, and again every time it connects. The device applies it and reports its state, and AgentRuntime shows whether the two match.
+
+Use it for settings a device should keep, even across restarts and lost connections: a relay that should stay on, a target temperature, a mode. Use a [command](/devices/use-devices-in-workflows#send-a-command-from-a-workflow) for one-off actions, such as "open the door now".
+
+| | Desired state | Command |
+|---|---|---|
+| Device offline | Kept. The device gets it when it connects. | Fails, or waits if [queued](/devices/commands#queue-a-command-for-an-offline-device) |
+| After a restart of the device | Sent again on every connect | Not sent again |
+| Approval rules | None: a grant decides who may set it | [Command classes and approvals](/devices/approvals) apply |
+| What you get back | Whether the device's reported state matches (**In sync**) | The device's answer |
+
+## What a desired state may contain
+
+- The device must declare a `state_schema` with the keys it has. A device without one cannot take a desired state.
+- A desired state is a JSON object that names only the keys you want set. Every key must be a property of the `state_schema`, and every value must pass it. The schema's top-level `required` list does not apply, so you can set one key and leave the others alone.
+- At most 8 KB.
+- Setting a new desired state replaces the previous one as a whole.
+
+**Clearing** a desired state stops AgentRuntime from telling the device what to have. The device keeps its current state.
+
+## Who can set it
+
+The caller needs the `edge:command` permission and one of:
+
+- the workspace **Admin** or **Owner** role, or
+- a [grant](/devices/overview#grants) on the device that allows **Set desired state** (`state:write`).
+
+No approval rule applies to a desired state, so give **Set desired state** only to workflows, agents and people who may change the device without asking.
+
+## Set it from a workflow or an agent
+
+The Devices MCP instance has a tool for it:
+
+| Tool | Arguments | What it does |
+|------|-----------|-------------|
+| `device_set_desired_state` | `device_id`, and either `state` (the keys to set) or `clear: true` | Checks the caller and the `state_schema`, stores the desired state, and tells the device if it is online |
+
+```json
+{
+  "id": "keep-relay-on",
+  "type": "mcp",
+  "name": "Keep the relay on",
+  "instance_id": "YOUR_DEVICES_INSTANCE_ID",
+  "tool_name": "device_set_desired_state",
+  "tool_args": {
+    "device_id": "res_…",
+    "state": { "relay": true }
+  }
+}
+```
+
+The answer has `status: ok`, the device's `desired_state`, `reported_state` and `in_sync`, and `delivery`:
+
+| `delivery` | Meaning |
+|------------|---------|
+| `sent` | The device is online and was told |
+| `not_connected` | The device is offline. It gets the desired state when it connects. |
+| `relay_unreachable`, `relay_not_configured` | Stored, but the device could not be told just now. It gets it when it next connects. |
+| `none` | The desired state was cleared; nothing is sent |
+
+A refusal answers `status: denied` with a `reason`, as for commands. A state that does not pass the schema lists the problems in `state_errors`.
+
+`device_state` now also returns `desired_state`, `desired_at`, `desired_by` (who set it, such as `workflow:…`, `agent:…` or `user:…`) and `in_sync`.
+
+## Set it in the Console
+
+1. Open **Devices** and click the endpoint.
+2. On the device's card, under **Desired state**, click **Set desired state** (or **Edit** when one is set).
+3. Enter the keys to set as JSON, for example `{"relay": true}`, and click **Save desired state**.
+
+The card shows the desired state, who set it and when, and a badge: **In sync** once the device reported the same values, **Not in sync yet** until then. **Clear** removes the desired state.
+
+With the API, send `PUT /v1/edge/resources/{id}/desired-state` with `{"state": {"relay": true}}`, or `{"state": null}` to clear it (scope `edge:command`). The [Platform MCP](/api/platform-mcp) tool is `edge_desired_state_set`.
+
+## How the device applies it
+
+AgentRuntime sends the device a `desired` message with the keys to set: at once when you set it, and after every connect. The device applies the keys and reports its state. **In sync** means the reported state has the same value for every key of the desired state. Other keys in the report do not matter.
+
+Because the same desired state arrives after every reconnect, applying it must be harmless when the device already has that state.
+
+<Tabs>
+  <Tab title="Arduino library">
+    Add a handler with `onDesired()`. It gets only the keys to set. Return `true` when they are applied.
+
+    ```cpp
+    relay->onDesired([](JsonObject desired, JsonObject state) {
+      if (desired["relay"].is<bool>()) {
+        relayOn = desired["relay"];
+        digitalWrite(RELAY_PIN, relayOn ? HIGH : LOW);
+      }
+      state["relay"] = relayOn;   // optional: report what the device really has
+      return true;
+    });
+    ```
+
+    The library calls the handler from `edge.loop()`, then reports the state. If you leave `state` empty, it reports the last state with the desired keys set. If the handler returns `false`, the library logs it and reports only what you put in `state`. See [the Arduino library](/devices/arduino-library#desired-state).
+  </Tab>
+  <Tab title="agentruntime connect">
+    Add a `desired` program to the device in the config. It gets the desired keys as JSON on standard input and prints the device's state as a JSON object, which is reported.
+
+    ```json
+    "desired": { "run": ["python3", "apply_state.py"], "timeout": "10s" }
+    ```
+
+    If it prints nothing, the last state with the desired keys set is reported. A non-zero exit means it was not applied, and nothing is reported. See [Local MCP servers](/devices/local-mcp-servers#desired-state).
+  </Tab>
+  <Tab title="Your own client">
+    Handle the `desired` message and report your state afterwards. See [the protocol](/devices/compatibility-and-porting#the-protocol).
+  </Tab>
+</Tabs>
+
+<Note>
+  `onDesired()` needs version 0.1.1 or later of the Arduino library. The `desired` program needs CLI 0.8.0 or later. A device without a handler ignores desired states, and the badge stays **Not in sync yet**.
+</Note>
+
+## After a reconnect
+
+Every time a device connects, AgentRuntime:
+
+1. sends it the desired state of each of its devices, and
+2. asks it about commands whose outcome is still `unknown`. See [When the outcome is unknown](/devices/commands#when-the-outcome-is-unknown).
+
+So a device that was offline while you changed its desired state catches up on its own.
+
+## Common problems
+
+| Problem | What to do |
+|---------|------------|
+| `denied` with `no_grant` | Add a grant with **Set desired state** for the workflow, agent, project or person, or use a workspace admin |
+| `state_errors` says a key is not a property | The device's `state_schema` has no such key. Check the device's state schema on its card. |
+| `state_errors` says the device declares no `state_schema` | Add a state schema in the firmware |
+| **Not in sync yet** does not go away | The device has no desired-state handler, its handler returned `false`, or it reported a different value. Check the device's log. |
+
+## Related
+
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Queued commands and command history](/devices/commands)
+- [Devices overview](/devices/overview)
+- [Write firmware with the Arduino library](/devices/arduino-library)

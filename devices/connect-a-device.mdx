@@ -23,7 +23,7 @@ Every board, computer or gateway that connects to AgentRuntime is an **endpoint*
     Click **Done, I saved the secret**. The dialog closes only through this button, so a stray click cannot throw the secret away.
   </Step>
   <Step title="Put the secret in the device">
-    Pass the secret to the device library, for example `edge.begin(secret)` in the [Arduino library](/devices/arduino-library), and start the device.
+    Pass the secret to the device library, for example `edge.begin(secret)` in the [Arduino library](/devices/arduino-library) or `Edge(secret)` in the [MicroPython package](/devices/micropython), and start the device.
   </Step>
 </Steps>
 
@@ -52,11 +52,15 @@ curl -X POST "$AR_API/v1/edge/endpoints" \
 
 When you add the first endpoint, AgentRuntime also sets up the workspace's **Devices** MCP instance, which workflows and agents use to reach devices. See [Use a device in a workflow](/devices/use-devices-in-workflows).
 
+### Many devices
+
+To set up a batch of boards, flash them all with one provisioning key and let each create its own endpoint, or create up to 500 endpoints at once and get their secrets as a CSV file. See [Set up many devices with provisioning](/devices/provisioning).
+
 ## Online and offline
 
 | Column | What it shows |
 |--------|--------------|
-| **Status** | **Active**, or **Revoked** after you revoke it |
+| **Status** | **Active**, **Revoked** after you revoke it, or **Waiting for approval** for a board that [provisioned itself](/devices/provisioning#approval-modes) and waits for an admin |
 | **Connection** | **Online** while the device is connected, else **Offline** |
 | **Last seen** | When the device was last connected. **Never** before its first connection. While a device stays connected this updates about once a minute. |
 | **Devices** | How many devices the endpoint describes |
@@ -98,10 +102,13 @@ A disconnect normally happens at once. If AgentRuntime cannot reach the connecti
 | The endpoint keeps going online and offline | Two devices use the same secret and replace each other. Give each its own endpoint. |
 | A device is listed under **no longer announced** | The endpoint stopped describing it. Its commands stopped working; its events and state are kept. |
 | You cannot see **Add endpoint** | Only workspace owners and admins can add endpoints |
+| `endpoint_cap_reached` when you add an endpoint | The workspace has reached its endpoint limit. See [Workspace limit](/devices/provisioning#workspace-limit). |
 
 ## Related
 
 - [Devices overview](/devices/overview)
 - [Write firmware with the Arduino library](/devices/arduino-library)
+- [Write firmware with MicroPython](/devices/micropython)
 - [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
 - [API authentication](/api/authentication)
+- [Set up many devices with provisioning](/devices/provisioning)

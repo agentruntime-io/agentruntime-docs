@@ -1,0 +1,97 @@
+---
+title: Approvals for device commands
+sidebarTitle: Approvals
+description: Decide which device commands need a person's approval, who approves them, and how a workflow or agent waits for the approval.
+---
+
+Some device commands should not run unattended: unlocking a door, dispensing, rebooting a machine on the line. AgentRuntime decides for each call whether it needs approval, asks the right people, and runs the command once they say yes.
+
+## Which commands need approval
+
+Three levels decide. The most specific one that sets something wins:
+
+| Level | Where you set it | Example |
+|-------|------------------|---------|
+| 1. **This command of this device** | The device's card in the Console, **Approval** column | "Ask before every `reboot` of the line-3 controller" |
+| 2. **The workspace** | The Devices server's tool rules, and **Settings → Safe actions** | "Every device command needs two people" |
+| 3. **The default** | The class the device declares for the command | `final` asks; `read_only` and `undoable` run |
+
+The class a device declares can never be loosened: a setting can make a command stricter, but it cannot turn a `final` command into an `undoable` one. See [Command classes](/devices/overview#command-classes).
+
+After the three levels, two backstops can still make a call stricter: an agent's own stricter rules, and the workspace's money threshold when the command has an amount field.
+
+### The default: the command's class
+
+| Class | Needs approval |
+|-------|:--------------:|
+| `read_only` | No |
+| `undoable` | No |
+| `final` (or no class) | Yes |
+
+### The workspace
+
+- **The Devices server's tool rules.** On the Devices MCP server's page in the Console, **How agents may use these tools** sets rules for the `device_command` tool: a stricter class, **No approval**, or **Two people**. They apply to every device. With the API: `PUT /v1/mcp/servers/devices/action-policy`.
+- **Settings → Safe actions.** Adding `device_command` to **Tools that need two people** makes every device command, whatever its class, need the approval of two people. **Approvers** and **Approver role** say who may approve (**Workspace admins** by default). See [Safe actions](/platform/settings#safe-actions).
+
+### One command of one device
+
+A workspace admin can set a command's own approval:
+
+1. Open **Devices** and click the endpoint.
+2. On the device's card, the **Commands** table has an **Approval** column. It shows what applies now and where it comes from. Click **Change**.
+3. Choose:
+
+| Setting | Choices |
+|---------|---------|
+| **Approval** | **Inherit**, **Ask first** (approval before every call, whatever the class) or **No approval** (runs unattended) |
+| **Two people** | **Inherit**, **On** (two different people approve each call, whatever the class) or **Off** |
+| **Approvers** | **Inherit (the workspace's approvers)**, or **Choose for this command**: an **Approver role**, named **People** (user ids), or both |
+
+4. Click **Save approval**.
+
+The column then shows **Own setting**. **Inherit all** removes the command's own settings, and the workspace's settings apply again.
+
+<Note>
+  **Two people** on a command replaces the workspace's two-person setting for that command, in both directions. **Off** turns two-person off for this command even when `device_command` is in **Tools that need two people**. **On** turns it on even when the workspace does not ask for it. The money threshold and an agent's own stricter rules still apply.
+</Note>
+
+With the API: `GET`, `PUT` and `DELETE` on `/v1/edge/resources/{id}/commands/{command}/policy`. `PUT` takes `approval` (`ask`, `no_approval` or `null`), `two_person` (`true`, `false` or `null`), `approver_role` and `approver_user_ids`; `null` or a missing field inherits. Reading needs `edge:read`, changing needs `edge:write`. The answer's `effective` shows what applies and which level decided (`source`: `command`, `workspace` or `default`). The [Platform MCP](/api/platform-mcp) tools are `edge_command_policy_get` and `edge_command_policy_set`.
+
+## Approval from a workflow step
+
+When a workflow's `device_command` step needs approval, the step waits for it:
+
+1. The step opens an approval task for the approvers the settings name, two of them for a two-person command. They see it in the [Command Center](/workflows/command-center).
+2. **Approve**: the step runs again and the command is sent. With two people, the command runs after the second different person approves.
+3. **Reject**: the step fails with `approval_rejected`.
+
+You do not add a Human step for this. Nothing is sent to the device until the approval is complete.
+
+## Approval in chat
+
+When an agent in chat calls a command that needs approval, nothing is sent to the device. The chat shows an approval card for the approvers the settings name, two of them for a two-person command. The agent asks only once for the same call in a turn.
+
+After the approval, the agent calls the command again with the same arguments, and it runs. If the approvers reject it, the command is not sent.
+
+## Approval reuse
+
+After someone approves a command, the same call can run again for a while without asking. A call counts as the same when all of these match:
+
+- the caller: the same agent, else the same workflow, else the same person,
+- the device,
+- the command,
+- the arguments, exactly.
+
+A two-person command reuses only an approval that two people gave. Reuse never turns a refusal (no grant, unknown command, bad arguments) into a yes.
+
+Set how long in **Settings → Safe actions → Reuse a device command approval for (minutes)**: 15 minutes by default, `0` turns reuse off, at most 1440 (a day). With the API, it is `edge_approval_reuse_s` in seconds (0 to 86400) in `PUT /v1/workspace/action-settings`. The [Platform MCP](/api/platform-mcp) tools are `edge_approval_reuse_get` and `edge_approval_reuse_set`. Only workspace admins can change it.
+
+The call an approval was asked for always runs once after the approval, even with reuse off, as long as the approval is less than a day old. The [command record](/devices/commands#command-history-in-the-console) names who approved it.
+
+## Related
+
+- [Devices overview](/devices/overview)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Queued commands and command history](/devices/commands)
+- [Settings: Safe actions](/platform/settings#safe-actions)
+- [Command Center](/workflows/command-center)

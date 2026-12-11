@@ -188,8 +188,13 @@
           "devices/overview",
           "devices/connect-a-device",
           "devices/arduino-library",
+          "devices/micropython",
           "devices/use-devices-in-workflows",
           "devices/local-mcp-servers",
+          "devices/commands",
+          "devices/desired-state",
+          "devices/approvals",
+          "devices/provisioning",
           "devices/compatibility-and-porting"
         ]
       },

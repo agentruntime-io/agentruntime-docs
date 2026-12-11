@@ -1,0 +1,121 @@
+---
+title: Queued commands and command history
+sidebarTitle: Commands and history
+description: Keep a command for a device that is offline, check a command's outcome later, and see every command a device received.
+---
+
+Every device command gets a record: who sent it, when, with which arguments, and how it ended. A command to a device that is offline can wait for the device instead of failing. This page explains both. To send a command in the first place, see [Use a device in a workflow](/devices/use-devices-in-workflows#send-a-command-from-a-workflow).
+
+## Queue a command for an offline device
+
+By default a command to a device that is not connected answers `not_connected` and nothing is kept. To have it wait, add `queue_for_s` to `device_command`: how many seconds the command may wait for the device.
+
+```json
+{
+  "id": "open-valve",
+  "type": "mcp",
+  "name": "Open the valve when the pump comes back",
+  "instance_id": "YOUR_DEVICES_INSTANCE_ID",
+  "tool_name": "device_command",
+  "tool_args": {
+    "device_id": "res_…",
+    "command": "set_valve",
+    "args": { "open": true },
+    "idempotency_key": "open-valve-{{input.run_id}}",
+    "queue_for_s": 3600
+  }
+}
+```
+
+| `queue_for_s` | What happens when the device is offline |
+|---------------|------------------------------------------|
+| Left out or `0` | The answer is `not_connected`. Nothing is sent or kept. |
+| `1` to `86400` (a day) | The answer is `queued`, with a `command_id` and `expires_at`. The command is sent when the device connects, if that is before `expires_at`. |
+
+When the device connects, its queued commands are sent oldest first, one at a time for each device. A command whose time ran out becomes `expired` and is never sent.
+
+A command stays valid for `expires_in_s` or `queue_for_s`, whichever is longer. A queued command therefore runs later than the step that sent it: the workflow does not wait for it. Use `device_command_status` to find out how it ended.
+
+`queued` is not a tool error, so the step succeeds and the run goes on. Every other answer except `done` is a tool error.
+
+<Tip>
+  Send queued commands with an `idempotency_key`. A retry with the same key gets the same command back instead of queuing a second one. If the first try ended `expired` or `not_connected`, the same key queues it again.
+</Tip>
+
+## Outcomes
+
+`device_command` answers with a `status`:
+
+| `status` | Meaning |
+|----------|---------|
+| `done` | The device ran the command. `result` holds what it returned. |
+| `queued` | The device is offline and you set `queue_for_s`. The command waits for the device. |
+| `expired` | The command waited, but the device did not connect in time. It was never sent. |
+| `not_connected` | The device is offline and you did not set `queue_for_s`. Nothing was sent. |
+| `unknown` | The command was sent, but no answer came in time, or the connection dropped. **It may or may not have run.** See [When the outcome is unknown](#when-the-outcome-is-unknown). |
+| `failed` | The device answered that it failed (`error`), or refused the command (`error_code`). |
+| `denied` | A permission or input check refused it. Nothing was sent. See [Common problems](/devices/use-devices-in-workflows#common-problems). |
+| `approval_required` | The command needs a person's approval first. See [Approvals for device commands](/devices/approvals). |
+
+The record of a command moves through these statuses:
+
+| Record status | Meaning |
+|---------------|---------|
+| `queued` | Waiting for the device to connect |
+| `sent` | Delivered to the device; no answer yet |
+| `done`, `failed` | The device answered |
+| `unknown` | Sent, but the answer never came |
+| `expired` | The device did not connect before the command's time ran out. Never sent. |
+
+## When the outcome is unknown
+
+`unknown` means AgentRuntime sent the command and then lost the device before it answered. The device may have run it.
+
+When the device connects again, AgentRuntime asks it about its newest `unknown` commands (up to 32). A device that still remembers a command sends the answer it gave the first time, without running the command again, and the record becomes `done` or `failed`. The [Arduino library](/devices/arduino-library) and [`agentruntime connect`](/devices/local-mcp-servers) both do this. A command the device no longer remembers, for example after a restart, stays `unknown`.
+
+So a command that was `unknown` when the step ended can be `done` a minute later. Check it with `device_command_status` before you retry, and retry only with the same `idempotency_key`.
+
+## Check a command later
+
+The Devices MCP instance has a tool for this:
+
+| Tool | Argument | Answer |
+|------|----------|--------|
+| `device_command_status` | `command_id` | The command's record: `status`, `result`, `error`, `error_code`, the arguments, who sent it, and the times `created_at`, `sent_at`, `finished_at` and `expires_at` |
+
+```json
+{
+  "id": "check-valve",
+  "type": "mcp",
+  "name": "Did the valve open?",
+  "instance_id": "YOUR_DEVICES_INSTANCE_ID",
+  "tool_name": "device_command_status",
+  "tool_args": { "command_id": "{{steps.open-valve.result.command_id}}" }
+}
+```
+
+A workspace admin can read any command. Anyone else can read a command they sent themselves, or one sent to a device they have a [grant](/devices/overview#grants) on. A command of another workspace reads as not found.
+
+## Command history in the Console
+
+1. Open **Devices** and click the endpoint.
+2. On the device's card, find **Command history**.
+
+It lists the commands of the last 30 days, newest first, with a status chip for each. Hover a chip to see what the status means. A queued command shows when it expires. Click **Details** to see the **Arguments** and the **Result**, and **Show more** for older commands.
+
+With the API, `GET /v1/edge/resources/{id}/commands` returns the same list (scope `edge:read`). It takes `limit` (50 by default, at most 200), `cursor` (the `next_cursor` of the page before) and `status`. The [Platform MCP](/api/platform-mcp) tool is `edge_commands_list`.
+
+## What is kept
+
+| What | How long or how much |
+|------|---------------------|
+| Command records | 30 days |
+| Arguments and result | Up to 4 KB each. A longer value is cut and marked as truncated. The device always gets the full arguments. |
+| How long a command may wait | `queue_for_s`, at most a day |
+
+## Related
+
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Approvals for device commands](/devices/approvals)
+- [Desired state](/devices/desired-state)
+- [Devices overview](/devices/overview)

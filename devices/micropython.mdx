@@ -1,0 +1,254 @@
+---
+title: Write firmware with MicroPython
+sidebarTitle: MicroPython library
+description: Use the agentruntime_edge package on an ESP32 or a Raspberry Pi Pico W running MicroPython to declare commands, events and state, and keep the device connected.
+---
+
+`agentruntime_edge` is an open-source (MIT) MicroPython package for boards with Wi-Fi, such as the ESP32 and the Raspberry Pi Pico W. It works like the [Arduino library](/devices/arduino-library): you declare what your device can do, and the package connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
+
+<Note>
+  The package is on GitHub: [agentruntime-io/edge-micropython](https://github.com/agentruntime-io/edge-micropython), version 0.1.0. It has not yet been run on a physical board. It has been tested on the MicroPython unix port (versions 1.24.1 and 1.29.0), where it passes every check of the [conformance server](/devices/compatibility-and-porting#conformance-checklist) and connects to AgentRuntime over TLS.
+</Note>
+
+**What you need:**
+
+- A board with Wi-Fi running MicroPython 1.24 or newer: an ESP32, or a Raspberry Pi Pico W or Pico 2 W. Other MicroPython boards with networking and `ssl` may work but are untested. For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
+- An endpoint secret from the Console. See [Connect a device](/devices/connect-a-device).
+- Wi-Fi with internet access on port 443. No inbound port is needed.
+
+## Install
+
+Install the package with `mip`. On the board, after connecting to Wi-Fi in the REPL:
+
+```python
+import mip
+mip.install("github:agentruntime-io/edge-micropython", version="v0.1.0")
+```
+
+Or from your computer, with the board on USB:
+
+```bash
+mpremote mip install github:agentruntime-io/edge-micropython@v0.1.0
+```
+
+This copies the `agentruntime_edge` package (five files) to `/lib` on the board. It needs nothing else: `asyncio`, `ssl` and `ntptime` are part of the ESP32 and Pico W firmware.
+
+<Tip>
+  On a board short of memory, importing the source can fail with a `MemoryError` while it compiles. Compile the files with `mpy-cross` on your computer and copy the `.mpy` files to `/lib/agentruntime_edge` instead.
+</Tip>
+
+## A complete example
+
+This program is a relay that workflows can switch, and a button whose presses start workflows. It is the package's `examples/relay_button.py`, shortened. Save it on the board as `main.py`.
+
+```python
+import asyncio, network, time
+from machine import Pin
+from agentruntime_edge import Edge
+
+WIFI_SSID = "your-wifi"
+WIFI_PASS = "your-password"
+EDGE_KEY = "are_ep_…"                     # Console > Devices > Add endpoint (shown once)
+
+relay_pin = Pin(26, Pin.OUT, value=0)     # Pico W: Pin(15, ...)
+button = Pin(4, Pin.IN, Pin.PULL_UP)      # Pico W: Pin(14, ...)
+
+wlan = network.WLAN(network.STA_IF)       # Wi-Fi is your program's job
+wlan.active(True)
+wlan.connect(WIFI_SSID, WIFI_PASS)
+while not wlan.isconnected():
+    time.sleep_ms(100)
+
+edge = Edge(EDGE_KEY)                     # router.agentruntime.io:443 over TLS
+relay = edge.device("relay1", "Living room switch")
+
+@relay.command(
+    "set_relay",
+    {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"], "additionalProperties": False},
+    "undoable",
+)
+def set_relay(args):
+    relay_pin.value(1 if args["on"] else 0)   # set, never toggle
+    relay.report({"relay": args["on"]})
+    return {"relay": args["on"]}              # raise an exception to fail
+
+relay.event("button_pressed")
+relay.state({"type": "object", "properties": {"relay": {"type": "boolean"}}})
+
+async def watch_button():
+    presses, last = 0, 1
+    while True:
+        now = button.value()
+        if last == 1 and now == 0:            # the button was pressed
+            presses += 1
+            await relay.emit("button_pressed", {"count": presses})
+        last = now
+        await asyncio.sleep_ms(20)            # also debounces the button
+
+async def main():
+    relay.report({"relay": False})
+    asyncio.create_task(watch_button())
+    await edge.run()                          # connect, reconnect, ping, run commands
+
+asyncio.run(main())
+```
+
+Reset the board and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
+
+## Declare a device
+
+```python
+r = edge.device("relay1", "Living room switch")
+```
+
+The first argument is the device's **key**, its name on this endpoint. Keys, command names and event names use lowercase letters, digits and `_`, start with a letter, and are at most 63 characters (`^[a-z][a-z0-9_]{0,62}$`). The second argument is the name the Console shows.
+
+One endpoint can declare up to 32 devices, each with up to 32 commands and 32 events. The package builds the capability document from your declarations, checks the names, counts and sizes before connecting, and sends it each time it connects. Schemas are only checked to be JSON objects on the board; AgentRuntime checks them fully when the device connects.
+
+## Commands
+
+```python
+@r.command(name, input_schema, cls, description=None)
+def handler(args):
+    ...
+    return {...}
+```
+
+| Argument | What it is |
+|----------|-----------|
+| `name` | The command name, for example `set_relay` |
+| `input_schema` | A JSON Schema (draft 2020-12) for the arguments, as a dict or a JSON string. AgentRuntime checks every call's arguments against it before anything is sent. At most 16 KB. |
+| `cls` | `read_only`, `undoable` or `final`. See [Command classes](/devices/overview#command-classes). Without a class the command is `final`. |
+| `description` | Optional text that agents read to decide when to use the command |
+
+The handler gets the arguments as a dict and returns the result as a dict (or `None` for an empty result). To fail, raise an exception: its text becomes the error. A handler can be a plain function or an `async` one. Without the decorator, pass the function: `r.command("set_relay", schema, "undoable", handler=set_relay)`.
+
+Handlers run in the package's own task, one at a time. Keep them short: the platform waits for the answer for 10 seconds by default.
+
+What the package does for you:
+
+- **No double runs.** A workflow that retries a command sends the same command id. The package remembers the last 32 ids per device and answers a repeated id with the first answer, without running the handler again.
+- **Expiry.** Each command carries how long it may wait. If that time has passed by the time it would run, the package answers `failed` with `expired` and does not run it.
+
+Make physical commands idempotent: **set** a value (`on: True`), never **toggle**. If the connection drops after a command was sent, the platform cannot know whether it ran, and a retry must be harmless.
+
+A new command, or a change to a command after the first connection, waits for a workspace admin's approval in the Console. Until then `edge.pending("relay1", "set_relay")` is `True` and the platform does not send that command. `edge.accepted("relay1", "set_relay")` is `True` once it can be used.
+
+## Events
+
+```python
+r.event("button_pressed")                                    # any JSON object as payload
+r.event("temperature", {"type": "object", "properties": {"c": {"type": "number"}}})
+
+await r.emit("button_pressed", {"count": 3})                 # or key="press-42"
+r.emit_nowait("button_pressed", {"count": 3})                # the same, from code that is not async
+```
+
+Each event has a payload schema; without one, any JSON object is accepted. `emit()` sends the event with a unique key so AgentRuntime starts at most one workflow per event, even if the device sends it twice. Pass your own `key` if you keep a counter in flash, so a key survives a restart.
+
+`emit()` returns `False` when the event was not sent. `edge.last_error` says why: `not_connected`, `not_accepted`, `unknown_event`, `rate_limited` or `too_large`. Events are not stored on the device while it is offline.
+
+To start a workflow from an event, add a [device trigger](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event).
+
+## State
+
+```python
+r.state({"type": "object", "properties": {"relay": {"type": "boolean"}}})
+r.report({"relay": True})
+```
+
+State is the device's current values, such as whether a relay is on or the last temperature. AgentRuntime checks each report against the state schema and keeps the latest one, which `device_state` returns. The package sends at most one report per second per device (the latest wins), and sends it again after every reconnect.
+
+## Desired state
+
+A workflow, an agent or the Console can set the state a device should have. See [Desired state](/devices/desired-state). Handle it with `on_desired`:
+
+```python
+@relay.on_desired
+def apply(desired):
+    if "relay" in desired:
+        relay_pin.value(1 if desired["relay"] else 0)
+    # return None: applied; the package reports the last state with these keys set
+    # return {"relay": ...}: report this as the state (what the device really has now)
+    # return False: not applied
+```
+
+- `desired` holds only the keys to set. They already passed your state schema.
+- The handler runs in the package's own task after every connect and every change. If several arrive at once, only the latest runs. Make it harmless to run twice. It can be a plain function or an `async` one.
+- After the handler, the package reports the state: the dict you returned, or, if you returned `None`, the last reported state with the desired keys set. Return `False` when you could not apply it; the package logs it and reports nothing.
+
+A device without an `on_desired` handler ignores desired states.
+
+The package also answers AgentRuntime's recheck after a reconnect: for a command whose answer was lost when the connection dropped, it sends the answer it remembers, without running the command again.
+
+## Many boards
+
+The MicroPython package has no provisioning yet: give each board its own endpoint secret. To set up many boards with one firmware image, use the [Arduino library](/devices/arduino-library#many-boards-provisioning) or `agentruntime connect`; see [Provisioning](/devices/provisioning).
+
+## Limits
+
+| Limit | Value |
+|-------|-------|
+| One message (frame) in either direction | 64 KB |
+| Messages the board keeps (commands) | 16 KB by default. Larger ones are skipped without dropping the connection. Change it with `Edge(key, max_frame=…)`. |
+| Events | 10 per second for each endpoint, bursts up to 50 |
+| State reports | 1 per second for each device |
+| Capability document | 128 KB, and it must fit in one 64 KB message when the device connects |
+| Each schema | 16 KB |
+| JSON nesting | 32 levels |
+| Commands waiting on the device | 16. More are answered `failed` with `busy`. |
+
+## Connection and reconnects
+
+`edge.run()` keeps the connection. You do not write any reconnect code. Use `edge.start()` instead to run it as a background task.
+
+- **TLS.** The package checks the server certificate against two roots built into it. MicroPython on the ESP32 and the Pico W checks certificate dates, so if the board's clock is not set (as after a power-up), the package sets it with NTP (`ntptime`) before connecting. If NTP fails, the attempt fails and is retried with the backoff below.
+- **Backoff.** After a drop it waits before trying again, with random jitter: about 1–2 seconds the first time, doubling up to 30–60 seconds. It never retries in a tight loop.
+- **Dead connections.** It reconnects when nothing arrives for 90 seconds (AgentRuntime pings every 30 seconds), or when connecting or the first answer takes more than 30 seconds.
+- **Wrong or revoked secret.** A `401` is reported as `unauthorized` and retried only with the full backoff, never fast. A `503` (AgentRuntime could not check the secret just now) is reported as `unavailable` and retried the same way.
+- **Invalid declarations.** If your declarations break the rules in [Declare a device](#declare-a-device), the package does not connect and reports `invalid_capabilities`; `edge.last_error` names the problem.
+- **Closed by AgentRuntime.** After `rotated` or `replaced` it waits at least 30 seconds before reconnecting. After `revoked`, `run()` returns; call `edge.set_key()` with a new secret and `edge.run()` again.
+
+### Diagnostics
+
+| Call | What it does |
+|------|-------------|
+| `edge.on_status = fn` | Calls `fn(status, detail)` when the connection changes: `connecting`, `connected`, `ready`, `disconnected`, `unauthorized`, `unavailable`, `revoked`, `invalid_capabilities`, `server_error` |
+| `edge.log = fn` | Sends the package's log lines to your function, for example `print` |
+| `edge.ready` | `True` once AgentRuntime accepted the connection; commands, events and state flow |
+| `edge.stopped` | `True` after the endpoint was revoked, or when the declarations are invalid |
+| `edge.last_error` | Why the last call failed |
+
+## API summary
+
+| Call | Purpose |
+|------|---------|
+| `Edge(key, host="router.agentruntime.io", port=443, path="/v1/edge/connect", tls=True, cadata=None, fw=None, max_frame=16384)` | Create the endpoint connection |
+| `edge.device(key, name=None)` | Declare a device; returns a `Resource` |
+| `@r.command(name, input_schema=None, cls="final", description=None)` | Declare a command and its handler |
+| `r.event(name, payload_schema={"type": "object"}, description=None)` | Declare an event |
+| `r.state(state_schema)` | Declare the state schema |
+| `await r.emit(event, payload=None, key=None)`, `r.emit_nowait(…)` | Send an event |
+| `r.report(state)` | Report the current state |
+| `@r.on_desired` | Apply the [desired state](#desired-state) |
+| `await edge.run()`, `edge.start()`, `edge.stop()` | Run or stop the connection |
+| `edge.ready`, `edge.stopped`, `edge.accepted(device, command)`, `edge.pending(device, command)` | Connection and approval state |
+| `edge.on_status`, `edge.log`, `edge.last_error` | Diagnostics |
+| `edge.set_key(key)` | Change the secret |
+
+## Test without a workspace
+
+The [conformance server](/devices/compatibility-and-porting#conformance-checklist) in the Arduino library's repository plays AgentRuntime on your computer. Start it with `go run . -quick -addr 0.0.0.0:8787` in its `conformance` folder, then point the board at it:
+
+```python
+edge = Edge("are_ep_conformance_localtest", host="<your computer's address>", port=8787, tls=False)
+```
+
+Plain `ws://` (`tls=False`) is only for this local test server. The package's repository also has a script that runs the server against the package on the MicroPython unix port, with no board.
+
+## Related
+
+- [Connect a device](/devices/connect-a-device)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Device compatibility and porting](/devices/compatibility-and-porting)

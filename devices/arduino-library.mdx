@@ -1,18 +1,18 @@
 ---
 title: Write firmware with the Arduino library
 sidebarTitle: Arduino library
-description: Use the AgentRuntimeEdge library on an ESP32 to declare commands, events and state, and keep the device connected.
+description: Use the AgentRuntimeEdge library on an ESP32 or a Raspberry Pi Pico W to declare commands, events and state, and keep the device connected.
 ---
 
-`AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
+`AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards and the Raspberry Pi Pico W and Pico 2 W. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The library is not published yet. It will be linked here when it is. Until then, the protocol is open: see [Device compatibility and porting](/devices/compatibility-and-porting) to build your own client.
+  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use version 0.1.1 or later: it fixes two connection problems of 0.1.0 (an `Origin` header the router refused, and reconnects that skipped the backoff). The library is compiled for the Arduino-ESP32 core 4.0.0, and has run against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU, core 3.3.12). It has not yet been run on physical hardware.
 </Note>
 
 **What you need:**
 
-- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is built and tested with core 4.0.0. For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
+- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is compiled for core 4.0.0; other core versions are untested. For a Raspberry Pi Pico W or Pico 2 W, see [Raspberry Pi Pico W and Pico 2 W](#raspberry-pi-pico-w-and-pico-2-w). For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
 - An endpoint secret from the Console. See [Connect a device](/devices/connect-a-device).
 - Wi-Fi with internet access on port 443. No inbound port is needed.
 
@@ -24,7 +24,15 @@ The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by M
 arduino-cli lib install ArduinoJson WebSockets
 ```
 
-How to install `AgentRuntimeEdge` itself will be described here once the library is published.
+Then install `AgentRuntimeEdge` itself, version 0.1.1 or later. In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
+
+```bash
+arduino-cli lib install AgentRuntimeEdge@0.1.1
+```
+
+To install from the GitHub release instead, download `AgentRuntimeEdge-0.1.1.zip` from the [v0.1.1 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.1.1) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
+
+The library's examples then appear under **File > Examples > AgentRuntimeEdge**.
 
 ## A complete example
 
@@ -85,7 +93,26 @@ void loop() {
 
 Upload it, open the Serial Monitor, and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
 
-When the library is published, it will include this example as a [Wokwi](https://wokwi.com) project, so you can try it in the browser simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password.
+The library's `RelayButton` example also includes a [Wokwi](https://wokwi.com) project (`diagram.json` and `wokwi.toml`), so you can try it in the simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password. The project has not been run in Wokwi yet.
+
+## Raspberry Pi Pico W and Pico 2 W
+
+The library also runs on the Raspberry Pi Pico W (RP2040) and Pico 2 W (RP2350), with the `EdgePicoTransport` adapter. It is compiled for the Arduino-Pico core 6.5.0 and has not yet been run on hardware.
+
+1. Install the Arduino-Pico core: add `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` to the board manager URLs and install **Raspberry Pi Pico/RP2040/RP2350** 6.5.0. With `arduino-cli`: `arduino-cli core install rp2040:rp2040@6.5.0`.
+2. Choose **Raspberry Pi Pico W** or **Raspberry Pi Pico 2W** as the board.
+3. Start from the library's `PicoWRelayButton` example: a relay on GP15 (the on-board LED mirrors it) and a button from GP14 to GND.
+
+Your sketch is the same as on an ESP32. What differs:
+
+| | ESP32 | Pico W, Pico 2 W |
+|---|---|---|
+| Largest message the board sends | 64 KB | 16 KB, to save RAM. A capability document that does not fit in one 16 KB message stops at the first `edge.loop()` with `InvalidCapabilities`. Change it with `-DEDGE_MAX_FRAME_BYTES=<bytes>` (at most 65536). |
+| Largest message the board receives | 15 KB | 15 KB |
+| Clock | Not needed | The Pico's TLS checks certificate dates. Before the first connection the adapter sets the clock with NTP (`pool.ntp.org`, `time.nist.gov`), waiting up to 10 seconds without blocking `loop()`. With no answer it uses the firmware's build time and logs that. |
+| Provisioning with `beginProvisioned(key)` | Yes, stored in NVS | Not yet. Use `EdgeClient::beginProvisioned()` with your own key store and HTTPS client. |
+
+Call `edge.loop()` from one core only. `edge.transport().setNtpServers(a, b)` and `setNtpTimeoutMs(ms)` change the NTP servers and wait; `edge.transport().clockSource()` says where the clock came from (`ntp`, `build_time` or `already_set`).
 
 ## Declare a device
 
@@ -151,12 +178,63 @@ r.report(s);                                                // or r.reportJson("
 
 State is the device's current values, such as whether a relay is on or the last temperature. AgentRuntime checks each report against the state schema and keeps the latest one, which `device_state` returns. The library sends at most one report per second per device (the latest wins), and sends it again after every reconnect.
 
+## Desired state
+
+A workflow, an agent or the Console can set the state a device should have. See [Desired state](/devices/desired-state). Handle it with `onDesired()`:
+
+```cpp
+relay->onDesired([](JsonObject desired, JsonObject state) {
+  if (desired["relay"].is<bool>()) {
+    relayOn = desired["relay"];
+    digitalWrite(RELAY_PIN, relayOn ? HIGH : LOW);
+  }
+  state["relay"] = relayOn;   // optional: what the device really has now
+  return true;                // applied
+});
+```
+
+- `desired` holds only the keys to set. They already passed your state schema.
+- The handler runs from `edge.loop()` after every connect and every change. If several arrive at once, only the latest runs. Make it harmless to run twice.
+- After the handler, the library reports the state: what you put in `state`, or, if you left it empty and returned `true`, the last reported state with the desired keys set.
+- Return `false` when you could not apply it. The library logs it and reports only what you put in `state`.
+
+A device without an `onDesired()` handler ignores desired states.
+
+## Many boards: provisioning
+
+To set up a batch of boards with one firmware image, create a [provisioning key](/devices/provisioning) in the Console and call `beginProvisioned()` instead of `begin()`:
+
+```cpp
+#define PROVISIONING_KEY "arp_…"           // the same in every board of the batch
+
+void setup() {
+  // connect to Wi-Fi first
+  edge.beginProvisioned(PROVISIONING_KEY);
+  // declare devices as usual
+}
+```
+
+On the first start the board sends the provisioning key and its factory MAC address to AgentRuntime and gets its own endpoint secret, which it stores in NVS before connecting. Every later start uses the stored secret. The provisioning key is never sent on the WebSocket.
+
+| Status or call | Meaning |
+|----------------|---------|
+| `EdgeStatus::Provisioning` | Asking for the board's own secret |
+| `EdgeStatus::EnrollmentPending` | The key's approval mode is **Admin approves**. The board retries with backoff and connects once an admin approves it. |
+| `EdgeStatus::ProvisioningRefused` | Refused; the status detail is the code, such as `already_provisioned`. Retried every 2.5 to 5 minutes. |
+| `edge.hasKey()`, `edge.enrollmentPending()` | Whether a secret is stored, and whether the board waits for approval |
+| `edge.forgetStoredKey()` | Erase the stored secret (factory reset). The next start provisions again, which needs an admin to [allow re-provisioning](/devices/provisioning#reflash-or-replace-a-board). |
+
+`beginProvisioned()` with the NVS store is for ESP32. On other boards, call `EdgeClient::beginProvisioned(provisioningKey, hardwareId, store, http)` with your own key store and HTTPS client.
+
+NVS is plain flash: someone holding the board can read the secret. For production fleets, turn on ESP32 flash encryption with NVS encryption, and use an allowlist or **Admin approves** on the provisioning key.
+
 ## Limits
 
 | Limit | Value |
 |-------|-------|
 | One message (frame) in either direction | 64 KB |
-| Messages the ESP32 can receive (commands) | 15 KB. The ESP32 WebSocket library drops larger frames, and the connection with them. Keep command arguments small. |
+| Messages the board can receive (commands) | 15 KB on ESP32 and Pico. The WebSocket library drops larger frames, and the connection with them. Keep command arguments small. |
+| Messages a Pico W or Pico 2 W can send | 16 KB, unless you change `EDGE_MAX_FRAME_BYTES` |
 | Events | 10 per second for each endpoint, bursts up to 50 |
 | State reports | 1 per second for each device |
 | Capability document | 128 KB, and it must fit in one 64 KB message when the device connects |
@@ -170,13 +248,14 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 
 `edge.loop()` keeps the connection. You do not write any reconnect code.
 
-- **TLS.** The library checks the server certificate against roots built into the library. No clock or NTP is needed: the default Arduino-ESP32 TLS does not check certificate dates, and command expiry uses the board's millisecond timer. If your production firmware turns on certificate date checks, sync the clock with NTP before connecting.
+- **TLS.** The library checks the server certificate against roots built into the library. On ESP32 no clock or NTP is needed: the default Arduino-ESP32 TLS does not check certificate dates, and command expiry uses the board's millisecond timer. If your production firmware turns on certificate date checks, sync the clock with NTP before connecting. On the Pico boards the adapter sets the clock itself; see [Raspberry Pi Pico W and Pico 2 W](#raspberry-pi-pico-w-and-pico-2-w).
 - **Backoff.** After a drop it waits before trying again, with random jitter: about 1–2 seconds the first time, doubling up to 30–60 seconds. It never retries in a tight loop.
 - **Dead connections.** It reconnects when nothing arrives for 90 seconds (AgentRuntime pings every 30 seconds), or when connecting or the first answer takes more than 30 seconds.
 - **Wrong or revoked secret.** A `401` is reported to your sketch as `Unauthorized` and retried only with the full backoff, never fast. A `503` (AgentRuntime could not check the secret just now) is reported as `Unavailable` and retried the same way.
 - **Invalid declarations.** If your declarations break the rules in [Declare a device](#declare-a-device), the library does not connect and reports `InvalidCapabilities`; `edge.lastError()` names the problem.
 - **Closed by AgentRuntime.** After `rotated` or `replaced` it waits at least 30 seconds before reconnecting. After `revoked` it stops until you call `edge.setKey()` with a new secret.
 - **Restarts of the platform.** AgentRuntime restarts disconnect every device at once. The jitter spreads the reconnects out.
+- **Unknown outcomes.** After a reconnect, AgentRuntime may ask about commands whose answer it missed. The library answers from its memory of the last 32 command ids per device, without running anything again. See [When the outcome is unknown](/devices/commands#when-the-outcome-is-unknown).
 
 ### Diagnostics
 
@@ -199,14 +278,17 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 | `r.state(stateSchema)` | Declare the state schema |
 | `r.emit(event, payload, key = nullptr)`, `r.emitJson(event, json, key)` | Send an event |
 | `r.report(state)`, `r.reportJson(json)` | Report the current state |
+| `r.onDesired(handler)` | Apply the [desired state](#desired-state) |
 | `edge.loop()` | Call often from `loop()` |
 | `edge.ready()`, `edge.stopped()`, `edge.accepted(device, command)`, `edge.pending(device, command)` | Connection and approval state |
 | `edge.onStatus(cb)`, `edge.setLogger(fn)`, `edge.lastError()` | Diagnostics |
 | `edge.setKey(key)`, `edge.setFirmwareVersion(fw)`, `edge.end()` | Change the secret, report a firmware version, disconnect |
+| `edge.beginProvisioned(provisioningKey, host, port)` | Start with the stored secret, or get one with a [provisioning key](#many-boards-provisioning) (ESP32) |
+| `edge.hasKey()`, `edge.enrollmentPending()`, `edge.forgetStoredKey()` | Provisioning state, and factory reset |
 
 ## Test without a workspace
 
-The library will come with a small **conformance server** that plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device. It needs Go:
+The library comes with a small **conformance server** in its `conformance` folder. It plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device, including desired state, the recheck after a reconnect and, optionally, provisioning. It needs Go:
 
 ```bash
 cd conformance
