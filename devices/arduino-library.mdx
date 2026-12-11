@@ -1,20 +1,20 @@
 ---
 title: Write firmware with the Arduino library
 sidebarTitle: Arduino library
-description: Use the AgentRuntimeEdge library on an ESP32 to declare commands, events and state, and keep the device connected.
+description: Use the AgentRuntimeEdge library on an ESP32 or a Raspberry Pi Pico W to declare commands, events and state, and keep the device connected.
 ---
 
-`AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
+`AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards and the Raspberry Pi Pico W and Pico 2 W. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
   The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), version 0.1.0. It is compiled for the Arduino-ESP32 core 4.0.0 and has not yet been run on physical hardware. It is not in the Arduino Library Manager yet.
 
-  [Desired state](#desired-state) and [provisioning](#many-boards-provisioning) are in the library's `main` branch and are not in release 0.1.0 yet. They come with the next release.
+  [Desired state](#desired-state), [provisioning](#many-boards-provisioning) and the [Pico W adapter](#raspberry-pi-pico-w-and-pico-2-w) are in the library's `main` branch and are not in release 0.1.0 yet. They come with the next release.
 </Note>
 
 **What you need:**
 
-- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is compiled for core 4.0.0; other core versions are untested. For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
+- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is compiled for core 4.0.0; other core versions are untested. For a Raspberry Pi Pico W or Pico 2 W, see [Raspberry Pi Pico W and Pico 2 W](#raspberry-pi-pico-w-and-pico-2-w). For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
 - An endpoint secret from the Console. See [Connect a device](/devices/connect-a-device).
 - Wi-Fi with internet access on port 443. No inbound port is needed.
 
@@ -100,6 +100,25 @@ void loop() {
 Upload it, open the Serial Monitor, and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
 
 The library's `RelayButton` example also includes a [Wokwi](https://wokwi.com) project (`diagram.json` and `wokwi.toml`), so you can try it in the simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password. The project has not been run in Wokwi yet.
+
+## Raspberry Pi Pico W and Pico 2 W
+
+The library also runs on the Raspberry Pi Pico W (RP2040) and Pico 2 W (RP2350), with the `EdgePicoTransport` adapter. It is compiled for the Arduino-Pico core 6.5.0 and has not yet been run on hardware.
+
+1. Install the Arduino-Pico core: add `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` to the board manager URLs and install **Raspberry Pi Pico/RP2040/RP2350** 6.5.0. With `arduino-cli`: `arduino-cli core install rp2040:rp2040@6.5.0`.
+2. Choose **Raspberry Pi Pico W** or **Raspberry Pi Pico 2W** as the board.
+3. Start from the library's `PicoWRelayButton` example: a relay on GP15 (the on-board LED mirrors it) and a button from GP14 to GND.
+
+Your sketch is the same as on an ESP32. What differs:
+
+| | ESP32 | Pico W, Pico 2 W |
+|---|---|---|
+| Largest message the board sends | 64 KB | 16 KB, to save RAM. A capability document that does not fit in one 16 KB message stops at the first `edge.loop()` with `InvalidCapabilities`. Change it with `-DEDGE_MAX_FRAME_BYTES=<bytes>` (at most 65536). |
+| Largest message the board receives | 15 KB | 15 KB |
+| Clock | Not needed | The Pico's TLS checks certificate dates. Before the first connection the adapter sets the clock with NTP (`pool.ntp.org`, `time.nist.gov`), waiting up to 10 seconds without blocking `loop()`. With no answer it uses the firmware's build time and logs that. |
+| Provisioning with `beginProvisioned(key)` | Yes, stored in NVS | Not yet. Use `EdgeClient::beginProvisioned()` with your own key store and HTTPS client. |
+
+Call `edge.loop()` from one core only. `edge.transport().setNtpServers(a, b)` and `setNtpTimeoutMs(ms)` change the NTP servers and wait; `edge.transport().clockSource()` says where the clock came from (`ntp`, `build_time` or `already_set`).
 
 ## Declare a device
 
@@ -220,7 +239,8 @@ NVS is plain flash: someone holding the board can read the secret. For productio
 | Limit | Value |
 |-------|-------|
 | One message (frame) in either direction | 64 KB |
-| Messages the ESP32 can receive (commands) | 15 KB. The ESP32 WebSocket library drops larger frames, and the connection with them. Keep command arguments small. |
+| Messages the board can receive (commands) | 15 KB on ESP32 and Pico. The WebSocket library drops larger frames, and the connection with them. Keep command arguments small. |
+| Messages a Pico W or Pico 2 W can send | 16 KB, unless you change `EDGE_MAX_FRAME_BYTES` |
 | Events | 10 per second for each endpoint, bursts up to 50 |
 | State reports | 1 per second for each device |
 | Capability document | 128 KB, and it must fit in one 64 KB message when the device connects |
@@ -234,7 +254,7 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 
 `edge.loop()` keeps the connection. You do not write any reconnect code.
 
-- **TLS.** The library checks the server certificate against roots built into the library. No clock or NTP is needed: the default Arduino-ESP32 TLS does not check certificate dates, and command expiry uses the board's millisecond timer. If your production firmware turns on certificate date checks, sync the clock with NTP before connecting.
+- **TLS.** The library checks the server certificate against roots built into the library. On ESP32 no clock or NTP is needed: the default Arduino-ESP32 TLS does not check certificate dates, and command expiry uses the board's millisecond timer. If your production firmware turns on certificate date checks, sync the clock with NTP before connecting. On the Pico boards the adapter sets the clock itself; see [Raspberry Pi Pico W and Pico 2 W](#raspberry-pi-pico-w-and-pico-2-w).
 - **Backoff.** After a drop it waits before trying again, with random jitter: about 1–2 seconds the first time, doubling up to 30–60 seconds. It never retries in a tight loop.
 - **Dead connections.** It reconnects when nothing arrives for 90 seconds (AgentRuntime pings every 30 seconds), or when connecting or the first answer takes more than 30 seconds.
 - **Wrong or revoked secret.** A `401` is reported to your sketch as `Unauthorized` and retried only with the full backoff, never fast. A `503` (AgentRuntime could not check the secret just now) is reported as `Unavailable` and retried the same way.
