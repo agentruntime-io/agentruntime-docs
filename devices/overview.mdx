@@ -21,6 +21,18 @@ This page explains the parts and who can do what. To set one up, follow these pa
   <Card title="Local MCP servers" icon="server" href="/devices/local-mcp-servers">
     Use an MCP server on your own computer without a tunnel.
   </Card>
+  <Card title="Commands and history" icon="history" href="/devices/commands">
+    Queue commands for offline devices and see every command a device got.
+  </Card>
+  <Card title="Desired state" icon="sliders-horizontal" href="/devices/desired-state">
+    Tell a device what state to keep. It catches up when it connects.
+  </Card>
+  <Card title="Approvals" icon="shield-check" href="/devices/approvals">
+    Decide which commands need a person's yes, and who gives it.
+  </Card>
+  <Card title="Provisioning" icon="package" href="/devices/provisioning">
+    Set up a batch of boards with one key.
+  </Card>
 </CardGroup>
 
 ## How it works
@@ -39,7 +51,7 @@ flowchart LR
 
 1. You add an **endpoint** in the Console and copy its secret into the device.
 2. The device connects to `wss://router.agentruntime.io/v1/edge/connect` and describes itself: its devices, their commands, events and state.
-3. Workflows and agents use the built-in `devices` tools: `devices_list`, `device_state` and `device_command`.
+3. Workflows and agents use the built-in `devices` tools, such as `devices_list`, `device_state`, `device_command` and `device_set_desired_state`.
 4. When the device sends an event, such as a button press, a **device trigger** can start a workflow.
 
 ## The parts
@@ -65,9 +77,9 @@ Each command in the capability document declares a class. The class decides whet
 | `undoable` | Changes something that can be changed back, such as switching a relay | ✓ |
 | `final` | Cannot be undone, such as dispensing or unlocking | |
 
-A `final` command answers `approval_required` and is not sent to the device. Running it after an approval is not available yet. Declare commands that workflows should run on their own as `read_only` or `undoable`.
+A `final` command needs a person's approval before it is sent to the device. In a workflow step, the step waits for the approval and then runs the command. Declare commands that workflows should run on their own as `read_only` or `undoable`.
 
-Workspace settings can make device commands stricter, never looser. For example, adding `device_command` to **Tools that need two people** in [Settings → Safe actions](/platform/settings#safe-actions) makes every device command need a second person. An agent's own safe-action rules can also tighten it.
+Workspace settings and settings for one command can ask for approval more often, name the approvers, or ask for two people. No setting can make the declared class looser. See [Approvals for device commands](/devices/approvals).
 
 ## Approval of capability changes
 
@@ -100,6 +112,7 @@ By default only workspace admins can command a device or read its state. To let 
 | Allows | Meaning |
 |--------|---------|
 | **Read state** | `device_state` returns the device's last reported state |
+| **Set desired state** | `device_set_desired_state` sets the state the device should have. See [Desired state](/devices/desired-state). |
 | **All commands, including ones added later** | Every accepted command |
 | **Command** `name` | One command. You can name a command the device has not described yet. |
 
@@ -114,7 +127,9 @@ Grants are on the device's card on the endpoint page, under **Access**. Click **
 | Open **Devices**, list endpoints and devices, see capabilities | `project_viewer` and up, and workspace owners and admins. People who are not workspace admins see only the devices a grant names them on. |
 | Command a device | `project_contributor` and up, **and** a grant on that device. Workspace owners and admins need no grant. |
 | Read a device's state | A grant with **Read state**, or a workspace owner or admin |
-| Add, rotate and revoke endpoints, approve or reject changes, manage grants | Workspace owners and admins (`tenant_admin`) only |
+| Set a device's desired state | `project_contributor` and up, **and** a grant with **Set desired state**. Workspace owners and admins need no grant. |
+| See a device's command history | Anyone who can see the device |
+| Add, rotate and revoke endpoints, approve or reject changes, manage grants, change a command's approval settings, manage provisioning keys | Workspace owners and admins (`tenant_admin`) only |
 
 A workflow run or an agent acts with the rights of the person it runs as, plus the grants on its workflow, agent and project. A run for an [Embedded Connect](/integrations/embedded-connect) end user gets neither the workspace-admin exception nor that member's personal grants: only grants on its workflow, agent or project count.
 
@@ -122,11 +137,9 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 
 ## What it does not do yet
 
-- **No queue for offline devices.** A command to a device that is not connected answers `not_connected` and is not kept for later.
-- **No approval flow for `final` commands.** They answer `approval_required`.
-- **No desired state.** `device_state` returns what the device last reported. You cannot set a target state for the device to catch up with.
-- **No full command history.** Each call returns its own outcome.
-- **Secrets, not certificates.** Each endpoint has one secret. Per-device certificates, secure enrolment and over-the-air updates are not available.
+- **Commands wait at most a day.** A [queued command](/devices/commands#queue-a-command-for-an-offline-device) that the device does not pick up within `queue_for_s` expires. Command records are kept for 30 days.
+- **No approval cards in chat yet.** An agent in chat that calls a command needing approval gets `approval_required`. Workflow steps wait for approvals.
+- **Secrets, not certificates.** Each endpoint has one secret. Per-device certificates and over-the-air updates are not available. To set up many boards, use [provisioning](/devices/provisioning).
 
 ## Related
 
@@ -136,3 +149,7 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 - [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
 - [Device compatibility and porting](/devices/compatibility-and-porting)
 - [Roles and permissions](/platform/roles-permissions)
+- [Queued commands and command history](/devices/commands)
+- [Desired state](/devices/desired-state)
+- [Approvals for device commands](/devices/approvals)
+- [Set up many devices with provisioning](/devices/provisioning)

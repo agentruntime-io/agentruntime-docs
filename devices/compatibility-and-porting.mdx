@@ -124,10 +124,16 @@ Implement the protocol exactly: the server does not adapt to clients. When you p
 | A command arrives | `{"v":1,"type":"ack","id":"<command id>","status":"done","result":{…}}`, or `"status":"failed"` with `"error":"<code or message>"` | `{"v":1,"type":"command","id":"…","resource":"relay1","command":"set_relay","args":{…},"ttl_ms":10000}` |
 | Something happened | `{"v":1,"type":"event","resource":"relay1","event":"button_pressed","key":"<unique>","payload":{…}}` | |
 | State changed | `{"v":1,"type":"state","resource":"relay1","state":{…}}` | |
+| A desired state is set (after every `welcome` and on every change) | Apply it, then `{"v":1,"type":"state",…}` | `{"v":1,"type":"desired","resource":"relay1","state":{"relay":true}}` |
+| Outcomes AgentRuntime did not learn | The stored `ack` for each `id` you still remember | `welcome.recheck`: `["cmd_…", …]` |
 | A message was refused | | `{"v":1,"type":"error","code":"…","message":"…"}` |
 | The server closes you | | `{"v":1,"type":"close","reason":"revoked"}`, or `rotated`, `replaced`, `server_shutdown` |
 
 `welcome.accepted` and `welcome.pending` map each device key to command names that can be used, or that wait for an admin's approval, for example `"accepted":{"relay1":["set_relay"]}`. A device listed in `accepted` may send events and state. The server may send another `welcome` later; replace the sets when it does.
+
+`desired` names only the keys AgentRuntime wants set; they already passed the device's `state_schema`. Apply them, then report your state. AgentRuntime shows the device in sync when the reported state has the same values for those keys. The same desired state arrives again after every reconnect, so applying it must be idempotent. See [Desired state](/devices/desired-state).
+
+`welcome.recheck` lists command ids whose answer AgentRuntime never received, because the connection dropped after it sent them. Answer each one you still remember with the same `ack` you stored, without running the command again. Send nothing for the others; their outcome stays `unknown`. See [When the outcome is unknown](/devices/commands#when-the-outcome-is-unknown).
 
 **Capability document** (in `hello`):
 
@@ -178,7 +184,27 @@ Implement the protocol exactly: the server does not adapt to clients. When you p
 - After `close` with `rotated` or `replaced`, wait at least 30 s. After `close` with `revoked`, stop reconnecting until the secret changes.
 - Drop the connection and reconnect when nothing arrives for 90 s (three missed pings), when the handshake does not finish in 30 s, or when no `welcome` arrives within 30 s of `hello`.
 - Stay under the limits: 64 KB a message, 10 events a second for the endpoint (bursts up to 50), 1 state update a second per device, JSON nested at most 32 levels.
+- Apply a `desired` state, then report your state. Ignore one for a device you do not have.
+- Answer `welcome.recheck` ids from the same memory as repeated command ids (the last 32 per device).
 - Make physical commands idempotent where you can (set, not toggle), because a dropped connection can leave a command's outcome unknown.
+
+### Provisioning
+
+Provisioning is optional. A device flashed with a [provisioning key](/devices/provisioning) (`arp_…`, one key for a whole batch) gets its own endpoint secret once, over HTTPS on the same host, before it opens the WebSocket:
+
+```
+POST https://router.agentruntime.io/v1/edge/provision
+Authorization: Bearer arp_<key id>_<64 hex>
+Content-Type: application/json
+
+{"hardware_id": "AA:BB:CC:DD:EE:01", "fw": "pump-1.0", "lib": "my-port/0.1"}
+```
+
+- `hardware_id` is 1 to 64 characters of `A-Z a-z 0-9 : _ -`, stable for the board, such as a factory MAC address or a serial number. It is not a secret.
+- `201` (a new endpoint) or `200` (a new secret for an endpoint that never connected, or after an admin allowed re-provisioning) answers `{"endpoint_id", "key": "are_…", "status": "active" | "pending", "name"}`.
+- Store the secret so it survives a power cut **before** you use it, then connect with it. Never send the provisioning key again from that board.
+- With `status: pending`, the connection is refused until an admin approves the board. Keep retrying with backoff.
+- Refusals: `400 invalid_hardware_id`, `401 invalid_provisioning_key` (unknown, revoked or expired), `403 hardware_not_allowed`, `403 quota_exhausted`, `409 already_provisioned`. Retry these after minutes, not seconds. On `429 rate_limited` wait at least 60 seconds; on `503` back off as for a connection.
 
 ### Error codes
 
@@ -198,6 +224,10 @@ A client is compatible when it passes all of these against the conformance serve
 6. Sends state that passes its `state_schema`.
 7. Reconnects with backoff and jitter after the server drops it, and stops after `close` `revoked`.
 8. Stays within every limit under a burst test.
+9. Applies a `desired` state and reports a state carrying it within 10 seconds. Skipped when no device declares a state schema with properties.
+10. After a reconnect, answers a `welcome.recheck` id it remembers with its first `ack`, and leaves an id it never saw unanswered.
+
+A client that supports [provisioning](#provisioning) also passes the optional check **P**: it trades the provisioning key once, then connects with the stored secret.
 
 **The conformance server** is a small Go program that plays AgentRuntime on your desk, so you can run the checklist without a workspace. It is in the `conformance` folder of the [library repository](https://github.com/agentruntime-io/edge-arduino):
 
@@ -208,7 +238,7 @@ go run . -quick                       # a short desk run
 go run . -quick -addr 0.0.0.0:8787    # reachable from a board on your network
 ```
 
-It prints the address and a test secret. Point your client at `ws://<your computer>:8787/v1/edge/connect`. It cannot see whether a repeated command really did not run again on the device (it checks that the answer is the same), or whether AgentRuntime would start a second workflow for a duplicate key (it reports the duplicates it dropped).
+It prints the address and a test secret. Point your client at `ws://<your computer>:8787/v1/edge/connect`. For check **P**, flash the test provisioning key `arp_pk_conformance_localtest` instead of the secret: the server answers `POST /v1/edge/provision` on the same address. It cannot see whether a repeated command really did not run again on the device (it checks that the answer is the same), or whether AgentRuntime would start a second workflow for a duplicate key (it reports the duplicates it dropped).
 
 ## Get help and contribute
 
@@ -220,3 +250,4 @@ It prints the address and a test secret. Point your client at `ws://<your comput
 - [Write firmware with the Arduino library](/devices/arduino-library)
 - [Local MCP servers with agentruntime connect](/devices/local-mcp-servers)
 - [Devices overview](/devices/overview)
+- [Set up many devices with provisioning](/devices/provisioning)
