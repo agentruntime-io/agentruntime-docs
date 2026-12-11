@@ -198,7 +198,7 @@ With the API, name the `devices` source and leave out the connection:
 }
 ```
 
-`source.connection_id` may be left out or set to `"workspace"`; anything else is refused. `GET /v1/trigger-catalog` lists the `devices` source with its events and filter fields.
+`source.connection_id` may be left out or set to `"workspace"`; anything else is refused. The same goes for the Platform MCP `triggers_create` tool. `GET /v1/trigger-catalog` lists the `devices` source with its events and filter fields.
 
 The trigger runs as a person, like every trigger (see [Who a trigger runs as](/integrations/triggers#who-a-trigger-runs-as)). If the workflow then commands a device, that person's rights and the grants on the workflow decide whether it may.
 
@@ -208,7 +208,7 @@ The trigger runs as a person, like every trigger (see [Who a trigger runs as](/i
 |---------|------------|
 | `denied` with `no_grant` | Add a grant on the device for the workflow, agent, project or person. Workspace admins need none. |
 | `denied` with `unknown_command` | The command is not accepted yet. A workspace admin approves it on the endpoint page under **Waiting for approval**. |
-| `failed` with `unknown_command` right after an approval | The device learns about the approval the next time it connects. Restart it, or wait for its next reconnect. |
+| `failed` with `unknown_command` right after an approval | A connected device is told about an approval at once, so send the command again. A device that was offline when the command was approved learns about it when it reconnects. |
 | `denied` with `invalid_args` | `arg_errors` says which argument fails the command's input schema |
 | `not_connected` | The device is offline. Check **Devices** in the Console, or set `queue_for_s` so the command waits for the device. |
 | `expired` | The device did not connect within `queue_for_s`. Send the command again, with a longer `queue_for_s` if needed. |
