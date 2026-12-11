@@ -23,7 +23,7 @@ Every board, computer or gateway that connects to AgentRuntime is an **endpoint*
     Click **Done, I saved the secret**. The dialog closes only through this button, so a stray click cannot throw the secret away.
   </Step>
   <Step title="Put the secret in the device">
-    Pass the secret to the device library, for example `edge.begin(secret)` in the [Arduino library](/devices/arduino-library), and start the device.
+    Pass the secret to the device library, for example `edge.begin(secret)` in the [Arduino library](/devices/arduino-library) or `Edge(secret)` in the [MicroPython package](/devices/micropython), and start the device.
   </Step>
 </Steps>
 
@@ -108,6 +108,7 @@ A disconnect normally happens at once. If AgentRuntime cannot reach the connecti
 
 - [Devices overview](/devices/overview)
 - [Write firmware with the Arduino library](/devices/arduino-library)
+- [Write firmware with MicroPython](/devices/micropython)
 - [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
 - [API authentication](/api/authentication)
 - [Set up many devices with provisioning](/devices/provisioning)
