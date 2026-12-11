@@ -1,0 +1,198 @@
+---
+title: Update firmware over the air
+sidebarTitle: Firmware updates
+description: Sign firmware with your own key, upload it, and roll it out to your boards in stages. Each board checks the signature before it boots the new image and goes back to its old one if the new image cannot connect.
+---
+
+Over-the-air (OTA) updates replace the firmware of boards that are already in the field. You build the image, sign it on your own computer, upload it, and start a **rollout** to a group of devices. AgentRuntime offers the update to each board over its connection, in stages, and stops on its own when too many boards fail.
+
+Firmware updates work with the [Arduino library](/devices/arduino-library) on ESP32 boards. Raspberry Pi Pico boards and `agentruntime connect` (Linux, Raspberry Pi) do not take OTA updates; `agentruntime connect` is updated by its own package.
+
+## How it stays safe
+
+| What could go wrong | What stops it |
+|---------------------|---------------|
+| Someone gets into your AgentRuntime account or the platform itself | Firmware is signed with **your** private key, which never leaves your computer. AgentRuntime stores only the public key. A board boots only an image signed with a key compiled into its current firmware. |
+| An old, vulnerable image is installed again | Each image has a **security version**. A board refuses an image with a lower number than the one it runs. |
+| The image is for another product or board | The signed manifest names the **product** and **target** (for example `esp32`). A board refuses an image for anything else, and one that does not fit its OTA slot. |
+| The image is damaged on the way | The manifest carries the image's SHA-256. The board checks it while it downloads and before it switches. |
+| The new image does not work | The board keeps its old image in the other OTA slot. If the new image restarts before it reaches AgentRuntime, or does not reach it within 10 minutes, the board switches back on its own and reports `rolled_back`. |
+| A bad release reaches the whole fleet | Rollouts go in stages (1 device, 10%, 50%, 100% by default) and pause themselves when the first device fails or a stage has more than 5% failures. |
+
+The board downloads the image from `router.agentruntime.io`, the same host and certificate as its connection, with its own endpoint key. It can only download an update it was just offered.
+
+## 1. Make a signing key
+
+Do this once, on the computer where you build firmware. You need the AgentRuntime CLI in the release after 0.7.1 or later ([install it](/devices/local-mcp-servers#install-the-cli) or run `agentruntime upgrade`), signed in with `agentruntime login`.
+
+```bash
+agentruntime firmware keygen --out ./keys
+```
+
+This writes `keys/firmware-signing.pem` (the private key) and `keys/firmware-signing.pub` (the public key) and prints the key id, such as `k_3f9c0a71b2d4e5f6`.
+
+<Warning>
+Keep the `.pem` file offline and backed up, like any signing key. Anyone with it can sign firmware your boards accept. AgentRuntime never asks for it and cannot recover it. If you lose it, boards can only be updated after you ship firmware that trusts a new key (see [Change the signing key](#change-the-signing-key)).
+</Warning>
+
+Register the public key with your workspace: in the Console open **Devices**, click **Firmware**, then **Add signing key**, and paste the contents of the `.pub` file. Or let `agentruntime firmware upload --register-key ./keys/firmware-signing.pub` do it on the first upload. You need the workspace **Admin** or **Owner** role.
+
+## 2. Build firmware that accepts updates
+
+Compile the public key into the sketch and turn updates on:
+
+```cpp
+#include <AgentRuntimeEdge.h>
+
+static const char* SIGNING_KEY = R"(-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE...
+-----END PUBLIC KEY-----
+)";
+
+AgentRuntimeEdge edge;
+
+void setup() {
+  // ... Wi-Fi and resources as before
+  edge.setFirmwareVersion("1.4.0");
+  edge.enableOta("pump-ctl", SIGNING_KEY, 3);  // product, public key, security version
+  edge.begin(EDGE_KEY);
+}
+```
+
+| Argument | Meaning |
+|----------|---------|
+| Product | A name for this firmware, such as `pump-ctl`. Lowercase letters, digits, `.`, `_` and `-`. A board takes only images signed for its product. |
+| Public key | The contents of your `.pub` file. A board can trust two keys at once while you change keys. |
+| Security version | The anti-rollback number of this build. Raise it when a release fixes a security problem, so boards refuse to go back to older images. |
+
+`enableOta()` returns `false` when the key or product is not valid, or the board has no second OTA slot.
+
+<Warning>
+Two rules for every image you release:
+
+- `setFirmwareVersion()` must give the same version as the manifest (`--version` of `firmware sign`). AgentRuntime counts an update as done only when the board reconnects with that version.
+- The new image must call `enableOta()` too. An image without it cannot confirm itself and goes back to the old one at its next restart.
+</Warning>
+
+To decide when an update may install, for example not while a pump runs, add a handler. Returning `false` defers the update; it is offered again 15 minutes later.
+
+```cpp
+edge.onOta([](const EdgeOtaOffer& offer) {
+  return !pumpRunning;
+});
+```
+
+### Partitions
+
+The default ESP32 partition table (4 MB flash) has two OTA slots of about 1.25 MB each, so an image can be up to that size. A sketch with Wi-Fi, TLS and updates already uses about 1.2 MB of it. For more room, choose **Minimal SPIFFS** (two slots of about 1.9 MB) or another scheme with larger OTA slots (in the Arduino IDE: **Tools → Partition Scheme**). Schemes without two OTA slots, such as "Huge APP (no OTA)", cannot take updates.
+
+A complete sketch is in the library's examples: **File → Examples → AgentRuntimeEdge → OtaRelay**.
+
+## 3. Sign and upload a release
+
+Build the image (in the Arduino IDE: **Sketch → Export Compiled Binary**), then sign and upload it:
+
+```bash
+agentruntime firmware sign --key ./keys/firmware-signing.pem \
+  --product pump-ctl --target esp32 --version 1.4.0 --security-version 3 build/pump.bin
+
+agentruntime firmware upload --manifest manifest.json --sig manifest.sig --image build/pump.bin \
+  --notes "Fixes the pump timeout"
+```
+
+`sign` runs on your computer and writes `manifest.json` (product, target, version, security version, size, SHA-256, key id) and `manifest.sig`. The key is read from a file, never from a value on the command line. `upload` checks the files again, uploads the image and registers it.
+
+To hand a release to someone else, or to upload it in the Console, make one bundle file:
+
+```bash
+agentruntime firmware bundle --manifest manifest.json --sig manifest.sig --image build/pump.bin \
+  --pub ./keys/firmware-signing.pub --out pump-1.4.0.arfw
+```
+
+In the Console, open **Devices → Firmware**, click **Upload firmware** and choose the `.arfw` file. The Console shows the manifest before it uploads. If the bundle carries a public key that is not registered yet, it offers to register it.
+
+AgentRuntime refuses an upload when:
+
+| Error | Meaning |
+|-------|---------|
+| `untrusted_key` | The manifest's key id is not a registered signing key of the workspace |
+| `key_revoked` | The signing key was revoked |
+| `bad_signature` | The signature does not match the manifest and key |
+| `image_mismatch` | The uploaded image is not the one the manifest describes (size or SHA-256) |
+| `invalid_manifest` or `not_canonical` | The manifest was edited by hand or made by another tool |
+| `version_exists` | This product, target and version is already registered |
+| `quota_exceeded` | The workspace holds 200 images or 2 GB of firmware; delete old images first |
+
+Images are at most 16 MB.
+
+## 4. Roll it out
+
+In the Console, open **Devices → Rollouts** and click **New rollout**:
+
+1. Choose the firmware.
+2. Choose the devices: a device group (**Devices → Groups**) or devices you pick.
+3. Keep the default stages or change them, and the wait between stages (30 minutes by default) and the allowed failure rate (5%).
+4. Click **Check**. The Console shows how many devices will get the update, how many go in each stage, and the devices left out and why.
+5. Click **Start rollout**.
+
+A device is left out when its firmware does not accept this image: `ota_not_announced` (its firmware does not take updates), `wrong_product`, `wrong_target`, `untrusted_key` (its firmware does not trust the signing key), `security_version_too_low`, `too_large` (does not fit its OTA slot), `already_on_version`, or `endpoint_busy` (it is in another rollout).
+
+### What happens next
+
+| Step | What you see on the rollout page |
+|------|----------------------------------|
+| A stage opens: each of its online devices is offered the update | **Offered** |
+| The device accepts and downloads (progress every 10%) | **Accepted**, **Downloading 40%** |
+| It checks the hash, writes the image and restarts | **Verifying**, **Installing**, **Rebooting** |
+| It reconnects with the new image | **Confirmed** |
+| It refused the update, or went back to its old image | **Failed** with a reason, or **Rolled back** |
+
+At most 50 devices of a workspace download at the same time; the others wait their turn. A device that is offline when its stage opens gets the update when it connects again. A device that loses its connection while downloading carries on where it stopped.
+
+When every device of a stage has finished, the rollout waits (30 minutes by default) and then opens the next stage. It **pauses itself** when the first device fails, or when more than 5% of a stage's devices fail or roll back. A rollout ends after 14 days; devices that never connected in that time are marked **Skipped**.
+
+### Pause, resume, abort, roll back
+
+| Action | What it does |
+|--------|--------------|
+| **Pause** | No new offers. Downloads in progress finish. |
+| **Resume** | Continues. After an automatic pause, the current stage counts as passed and the next one opens. Tick **Open the next stage now** to skip the wait. |
+| **Abort** | Ends the rollout. Devices still downloading are told to stop; devices already installing finish. |
+| **Roll back** | Starts a new one-stage rollout of the previous firmware to the devices that took the new one. The previous firmware must still be uploaded and must have the same security version (devices refuse a lower one). |
+
+### Notifications and automation
+
+Firmware updates start [device triggers](/devices/use-devices-in-workflows): **A device updated its firmware** (`device_firmware_updated`), **A firmware update failed on a device** (`device_firmware_failed`, with the status and error code) and **A firmware rollout paused itself** (`rollout_paused`). Use them to alert your team or open a ticket.
+
+### API and Platform MCP
+
+Everything above is also in the API under `/v1/edge/signing-keys`, `/v1/edge/firmware` and `/v1/edge/rollouts` (scopes `edge:read` to read, `edge:write` for the rest). The [Platform MCP](/api/platform-mcp) tools are `edge_signing_keys_list`, `edge_signing_keys_register`, `edge_firmware_list`, `edge_firmware_get`, `edge_rollouts_list`, `edge_rollouts_get`, `edge_rollout_targets_list`, `edge_rollouts_create`, `edge_rollouts_pause`, `edge_rollouts_resume`, `edge_rollouts_abort` and `edge_rollouts_rollback`. Starting, resuming and rolling back a rollout from an agent goes through your workspace's [action approvals](/devices/approvals). Uploading needs the image file, so use the CLI or the Console.
+
+## Change the signing key
+
+A board trusts the keys compiled into the firmware it runs. To move to a new key, for example after a key may have leaked:
+
+1. Make and register the new key (`agentruntime firmware keygen`).
+2. Release firmware that trusts **both** keys, signed with the old key, and roll it out.
+3. From then on sign with the new key only. Revoke the old key in **Devices → Firmware**; AgentRuntime then refuses uploads signed with it.
+
+## Errors a board reports
+
+| Error | Meaning |
+|-------|---------|
+| `untrusted_key` | The image is signed with a key the board's firmware does not trust |
+| `bad_signature` | The signature does not match |
+| `wrong_product`, `wrong_target` | The image is for another product or board |
+| `security_version_too_low` | The image is older than the board's security version |
+| `too_large` | The image does not fit the board's OTA slot |
+| `hash_mismatch` | The downloaded image is not the one in the manifest |
+| `download_failed` | The download did not finish |
+| `low_memory` | Not enough free memory to start the download |
+| `write_failed` | Writing to flash failed |
+| `cancelled` | The rollout was aborted |
+
+## Related
+
+- [Secure your device fleet](/devices/hardening)
+- [Arduino library](/devices/arduino-library)
+- [Set up many devices with provisioning](/devices/provisioning)

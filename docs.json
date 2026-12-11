@@ -194,6 +194,8 @@
           "devices/desired-state",
           "devices/approvals",
           "devices/provisioning",
+          "devices/firmware-updates",
+          "devices/hardening",
           "devices/compatibility-and-porting"
         ]
       },

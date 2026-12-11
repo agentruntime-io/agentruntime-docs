@@ -234,6 +234,10 @@ On the first start the board sends the provisioning key and its factory MAC addr
 
 NVS is plain flash: someone holding the board can read the secret. For production fleets, turn on ESP32 flash encryption with NVS encryption, and use an allowlist or **Admin approves** on the provisioning key.
 
+## Over-the-air updates (ESP32)
+
+`edge.enableOta(product, signingPublicKeyPem, securityVersion)` lets the board take signed firmware updates from a rollout, and `edge.onOta(callback)` decides when one may install. See [Update firmware over the air](/devices/firmware-updates) for keys, partitions and rollouts, and the **OtaRelay** example.
+
 ## Limits
 
 | Limit | Value |
@@ -305,6 +309,8 @@ Point the device at it with `edge.transport().useTls(false)` and `edge.begin("ar
 
 ## Related
 
+- [Update firmware over the air](/devices/firmware-updates)
+- [Secure your device fleet](/devices/hardening)
 - [Connect a device](/devices/connect-a-device)
 - [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
 - [Device compatibility and porting](/devices/compatibility-and-porting)
