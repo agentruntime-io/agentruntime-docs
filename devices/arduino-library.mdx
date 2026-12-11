@@ -8,6 +8,8 @@ description: Use the AgentRuntimeEdge library on an ESP32 to declare commands, e
 
 <Note>
   The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), version 0.1.0. It is compiled for the Arduino-ESP32 core 4.0.0 and has not yet been run on physical hardware. It is not in the Arduino Library Manager yet.
+
+  [Desired state](#desired-state) and [provisioning](#many-boards-provisioning) are in the library's `main` branch and are not in release 0.1.0 yet. They come with the next release.
 </Note>
 
 **What you need:**
@@ -163,6 +165,56 @@ r.report(s);                                                // or r.reportJson("
 
 State is the device's current values, such as whether a relay is on or the last temperature. AgentRuntime checks each report against the state schema and keeps the latest one, which `device_state` returns. The library sends at most one report per second per device (the latest wins), and sends it again after every reconnect.
 
+## Desired state
+
+A workflow, an agent or the Console can set the state a device should have. See [Desired state](/devices/desired-state). Handle it with `onDesired()`:
+
+```cpp
+relay->onDesired([](JsonObject desired, JsonObject state) {
+  if (desired["relay"].is<bool>()) {
+    relayOn = desired["relay"];
+    digitalWrite(RELAY_PIN, relayOn ? HIGH : LOW);
+  }
+  state["relay"] = relayOn;   // optional: what the device really has now
+  return true;                // applied
+});
+```
+
+- `desired` holds only the keys to set. They already passed your state schema.
+- The handler runs from `edge.loop()` after every connect and every change. If several arrive at once, only the latest runs. Make it harmless to run twice.
+- After the handler, the library reports the state: what you put in `state`, or, if you left it empty and returned `true`, the last reported state with the desired keys set.
+- Return `false` when you could not apply it. The library logs it and reports only what you put in `state`.
+
+A device without an `onDesired()` handler ignores desired states.
+
+## Many boards: provisioning
+
+To set up a batch of boards with one firmware image, create a [provisioning key](/devices/provisioning) in the Console and call `beginProvisioned()` instead of `begin()`:
+
+```cpp
+#define PROVISIONING_KEY "arp_…"           // the same in every board of the batch
+
+void setup() {
+  // connect to Wi-Fi first
+  edge.beginProvisioned(PROVISIONING_KEY);
+  // declare devices as usual
+}
+```
+
+On the first start the board sends the provisioning key and its factory MAC address to AgentRuntime and gets its own endpoint secret, which it stores in NVS before connecting. Every later start uses the stored secret. The provisioning key is never sent on the WebSocket.
+
+| Status or call | Meaning |
+|----------------|---------|
+| `EdgeStatus::Provisioning` | Asking for the board's own secret |
+| `EdgeStatus::EnrollmentPending` | The key's approval mode is **Admin approves**. The board retries with backoff and connects once an admin approves it. |
+| `EdgeStatus::ProvisioningRefused` | Refused; the status detail is the code, such as `already_provisioned`. Retried every 2.5 to 5 minutes. |
+| `edge.hasKey()`, `edge.enrollmentPending()` | Whether a secret is stored, and whether the board waits for approval |
+| `edge.forgetStoredKey()` | Erase the stored secret (factory reset). The next start provisions again, which needs an admin to [allow re-provisioning](/devices/provisioning#reflash-or-replace-a-board). |
+
+`beginProvisioned()` with the NVS store is for ESP32. On other boards, call `EdgeClient::beginProvisioned(provisioningKey, hardwareId, store, http)` with your own key store and HTTPS client.
+
+NVS is plain flash: someone holding the board can read the secret. For production fleets, turn on ESP32 flash encryption with NVS encryption, and use an allowlist or **Admin approves** on the provisioning key.
+
 ## Limits
 
 | Limit | Value |
@@ -189,6 +241,7 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 - **Invalid declarations.** If your declarations break the rules in [Declare a device](#declare-a-device), the library does not connect and reports `InvalidCapabilities`; `edge.lastError()` names the problem.
 - **Closed by AgentRuntime.** After `rotated` or `replaced` it waits at least 30 seconds before reconnecting. After `revoked` it stops until you call `edge.setKey()` with a new secret.
 - **Restarts of the platform.** AgentRuntime restarts disconnect every device at once. The jitter spreads the reconnects out.
+- **Unknown outcomes.** After a reconnect, AgentRuntime may ask about commands whose answer it missed. The library answers from its memory of the last 32 command ids per device, without running anything again. See [When the outcome is unknown](/devices/commands#when-the-outcome-is-unknown).
 
 ### Diagnostics
 
@@ -211,14 +264,17 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 | `r.state(stateSchema)` | Declare the state schema |
 | `r.emit(event, payload, key = nullptr)`, `r.emitJson(event, json, key)` | Send an event |
 | `r.report(state)`, `r.reportJson(json)` | Report the current state |
+| `r.onDesired(handler)` | Apply the [desired state](#desired-state) |
 | `edge.loop()` | Call often from `loop()` |
 | `edge.ready()`, `edge.stopped()`, `edge.accepted(device, command)`, `edge.pending(device, command)` | Connection and approval state |
 | `edge.onStatus(cb)`, `edge.setLogger(fn)`, `edge.lastError()` | Diagnostics |
 | `edge.setKey(key)`, `edge.setFirmwareVersion(fw)`, `edge.end()` | Change the secret, report a firmware version, disconnect |
+| `edge.beginProvisioned(provisioningKey, host, port)` | Start with the stored secret, or get one with a [provisioning key](#many-boards-provisioning) (ESP32) |
+| `edge.hasKey()`, `edge.enrollmentPending()`, `edge.forgetStoredKey()` | Provisioning state, and factory reset |
 
 ## Test without a workspace
 
-The library will come with a small **conformance server** that plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device. It needs Go:
+The library comes with a small **conformance server** in its `conformance` folder. It plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device, including desired state, the recheck after a reconnect and, optionally, provisioning. It needs Go:
 
 ```bash
 cd conformance

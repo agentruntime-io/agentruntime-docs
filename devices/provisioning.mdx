@@ -1,0 +1,162 @@
+---
+title: Set up many devices with provisioning
+sidebarTitle: Provisioning
+description: Flash one provisioning key into a batch of boards so each one creates its own endpoint, or create many endpoints at once and get their secrets as a CSV file.
+---
+
+Adding endpoints one by one works for a few boards. For a batch, there are two ways:
+
+| Way | How it works | Use it when |
+|-----|-------------|-------------|
+| **Provisioning key** | You flash the same key into every board. On its first start, each board trades the key for its own endpoint and secret. | You build one firmware image for many boards |
+| **Create endpoints in bulk** | You create up to 500 endpoints at once and get their secrets in one CSV file | You flash each board with its own secret anyway |
+
+Both need the workspace **Admin** or **Owner** role (`tenant_admin`). In the Console, open **Devices** and click **Provisioning**.
+
+## Provisioning keys
+
+A provisioning key looks like `arp_…`. It can do one thing: create endpoints in your workspace, within the limits you set on it. It cannot connect as a device, read data or send commands. A board uses it once and then connects with its own secret.
+
+### Create a key
+
+1. Open **Devices**, click **Provisioning**, then **Create provisioning key**.
+2. Fill in the form:
+
+| Field | Meaning |
+|-------|---------|
+| **Name** | For you, for example `Warehouse sensors` |
+| **Device name pattern** | The name each new endpoint gets. `{hw}` becomes the board's hardware id and `{n}` a number. `device-{hw}` by default. |
+| **Approval** | **Automatic: new devices work at once**, or **Admin approves each new device first** |
+| **Max uses** | How many endpoints the key may create: 1 to 10,000, 100 by default |
+| **Expires in (days)** | 1 to 365, 30 by default |
+| **Tags** | Optional tags every new endpoint gets, such as `site=berlin` |
+| **Allowed hardware ids** | Optional, one per line. When set, only boards with these ids can use the key. |
+
+3. Click **Create key**. The dialog shows the key once, with an **Arduino** line and a **Linux or Raspberry Pi** command to copy. Click **Done, I saved the key**.
+
+The key is shown only this once. If you lose it, create a new one. With the API: `POST /v1/edge/provisioning-keys` (scope `edge:write`). The [Platform MCP](/api/platform-mcp) tools are `edge_provisioning_keys_create`, `edge_provisioning_keys_list`, `edge_provisioning_keys_get` and `edge_provisioning_keys_revoke`.
+
+### What a board does with it
+
+On its first start, the board sends the provisioning key and its **hardware id** to AgentRuntime. The hardware id is a stable id of the board, such as its MAC address or serial number; it is not a secret. AgentRuntime creates an endpoint for the board, with the key's project, tags and name pattern, and answers with the endpoint's own secret. The board stores that secret and connects with it. Every later start uses the stored secret, and the provisioning key is never sent again.
+
+If the board loses power before it connected once, it simply asks again and gets a new secret for the same endpoint.
+
+### Limits of a key
+
+| Limit | Value |
+|-------|-------|
+| Uses | **Max uses** endpoints, at most 10,000. A board that asks again for its own endpoint before it connected once does not spend a use. |
+| Lifetime | **Expires in (days)**, at most 365 |
+| Speed | At most 10 new endpoints a minute for one key, and 60 a minute for the workspace |
+| Hardware ids | Only the **Allowed hardware ids**, when you set them (up to 10,000) |
+| One board, one endpoint | A hardware id that already has an endpoint in the workspace is refused, unless you [allow re-provisioning](#reflash-or-replace-a-board) |
+
+The **Provisioning keys** list shows each key's **Uses**, **Expires** and **State** (active, used up, expired or revoked). Click **Revoke key** when the batch is done or if the key leaked. No new board can use it after that; boards it already set up keep working.
+
+### Approval modes
+
+| Mode | What happens to a new board |
+|------|----------------------------|
+| **Automatic** | Its endpoint is active at once, and the board connects |
+| **Admin approves each new device first** | Its endpoint is **Waiting for approval**. It cannot connect until an admin approves it. |
+
+Boards waiting for an admin are listed under **Waiting for approval** on the **Provisioning** page, with their **Hardware id** and when they asked. Click **Approve**, or **Reject** to revoke the endpoint. You can also approve on the endpoint's own page. A waiting board keeps retrying on its own and connects once approved.
+
+Use **Admin approves** for sensitive fleets, or set **Allowed hardware ids** when you know the boards' ids in advance.
+
+### Reflash or replace a board
+
+A board that already connected once cannot provision again with the same hardware id: it gets `already_provisioned`. This stops a copied board from taking over an endpoint.
+
+To set up a board again, for example after a factory reset, open its endpoint and click **Allow re-provisioning**, then **Allow for 24 hours**. For the next 24 hours, the board can use any valid provisioning key of the workspace once. It gets a new secret, and the old one stops working.
+
+## Set up a board
+
+<Tabs>
+  <Tab title="Arduino library (ESP32)">
+    Call `beginProvisioned()` instead of `begin()`:
+
+    ```cpp
+    #define PROVISIONING_KEY "arp_…"           // the same in every board of the batch
+
+    void setup() {
+      // connect to Wi-Fi first
+      edge.beginProvisioned(PROVISIONING_KEY);
+      // declare devices as usual
+    }
+    ```
+
+    The board's hardware id is its factory MAC address. The library stores the endpoint's secret in the ESP32's flash (NVS) before it connects, and uses the stored secret on every later start. `edge.forgetStoredKey()` erases it, for a factory reset.
+
+    NVS is plain flash: someone holding the board can read the secret. For production fleets, turn on ESP32 flash encryption with NVS encryption. A lost or stolen board is handled by revoking its endpoint.
+
+    See [the Arduino library](/devices/arduino-library#many-boards-provisioning) for the status codes a sketch sees.
+  </Tab>
+  <Tab title="agentruntime connect (Linux, Raspberry Pi)">
+    Add a `provisioning` block and a `key_file` to the [config](/devices/local-mcp-servers#the-config-file):
+
+    ```json
+    {
+      "key_file": "edge.key",
+      "provisioning": {},
+      "devices": [ … ]
+    }
+    ```
+
+    Give `connect` the provisioning key in the environment variable `AGENTRUNTIME_EDGE_PROVISIONING_KEY`, or name a file that holds it:
+
+    | Field in `provisioning` | Meaning |
+    |-------------------------|---------|
+    | `key_env` | The environment variable that holds the provisioning key. `AGENTRUNTIME_EDGE_PROVISIONING_KEY` by default. |
+    | `key_file` | A file that holds only the provisioning key, instead of the variable |
+    | `hardware_id` | This computer's hardware id. By default it is derived from `/etc/machine-id` (a hash, so the machine id itself is not sent). |
+
+    The provisioning key is never a command-line flag. Set the variable in the service's environment, for example in a systemd unit, rather than typing it in front of the command, where it ends up in your shell history.
+
+    On the first run `connect` trades the provisioning key for the computer's own secret and writes it to `key_file`. Every later run reads `key_file` and does not provision again. `provisioning` needs `key_file`.
+  </Tab>
+  <Tab title="Your own client">
+    Call `POST https://router.agentruntime.io/v1/edge/provision` once, store the secret, then connect with it. See [Provisioning in the protocol](/devices/compatibility-and-porting#provisioning).
+  </Tab>
+</Tabs>
+
+<Note>
+  `beginProvisioned()` is in the library's `main` branch and is not in release 0.1.0 yet. The `provisioning` block comes in the CLI release after 0.7.1.
+</Note>
+
+## Create endpoints in bulk
+
+1. Open **Devices**, click **Provisioning**, then **Create endpoints in bulk**.
+2. Enter **How many** (1 to 500), a **Name pattern** (`{n}` becomes a number), and optional **Tags**.
+3. Click **Create endpoints**. The secrets are in a CSV file shown once, with the columns `endpoint_id`, `name` and `key`. Save it, then click **Done, I saved the keys**.
+
+Flash each board with its own line of the file. With the API: `POST /v1/edge/endpoints/batch` with `count`, `name_pattern`, `kind`, `project_id` and `tags` (scope `edge:write`). The [Platform MCP](/api/platform-mcp) tool is `edge_endpoints_batch_create`.
+
+<Warning>
+  The CSV file holds every secret of the batch. Keep it out of source control and delete it once the boards are flashed.
+</Warning>
+
+## Workspace limit
+
+A workspace can have up to 1,000 endpoints that are not revoked, unless AgentRuntime set another limit for it. Endpoints waiting for approval count. When the workspace is full, adding an endpoint answers `endpoint_cap_reached` and a provisioning key answers `quota_exhausted`. Revoke endpoints you no longer use.
+
+## Common problems
+
+| What the board gets | Meaning | What to do |
+|---------------------|---------|-----------|
+| `invalid_provisioning_key` | The key is unknown, revoked or expired | Create a new key |
+| `hardware_not_allowed` | The key has an allowlist without this hardware id | Add the id to a new key's **Allowed hardware ids** |
+| `quota_exhausted` | The key has no uses left, or the workspace is at its endpoint limit | Create a new key, or revoke unused endpoints |
+| `already_provisioned` | This hardware id already has an endpoint that connected | Restore the board's stored secret, or click **Allow re-provisioning** on its endpoint |
+| `rate_limited` | Too many new endpoints a minute | Wait a minute; the board retries on its own |
+| The board provisioned but does not connect | Its endpoint is **Waiting for approval** | Approve it on the **Provisioning** page |
+
+The Arduino library tries again after a refusal every 2.5 to 5 minutes. `agentruntime connect` stops and prints the reason.
+
+## Related
+
+- [Connect a device](/devices/connect-a-device)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Local MCP servers with agentruntime connect](/devices/local-mcp-servers)
+- [Device compatibility and porting](/devices/compatibility-and-porting)
