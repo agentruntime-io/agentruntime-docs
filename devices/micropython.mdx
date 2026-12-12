@@ -7,7 +7,7 @@ description: Use the agentruntime_edge package on an ESP32 or a Raspberry Pi Pic
 `agentruntime_edge` is an open-source (MIT) MicroPython package for boards with Wi-Fi, such as the ESP32 and the Raspberry Pi Pico W. It works like the [Arduino library](/devices/arduino-library): you declare what your device can do, and the package connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The package is on GitHub: [agentruntime-io/edge-micropython](https://github.com/agentruntime-io/edge-micropython), version 0.1.0. It has not yet been run on a physical board. It has been tested on the MicroPython unix port (versions 1.24.1 and 1.29.0), where it passes every check of the [conformance server](/devices/compatibility-and-porting#conformance-checklist) and connects to AgentRuntime over TLS.
+  The package is on GitHub: [agentruntime-io/edge-micropython](https://github.com/agentruntime-io/edge-micropython). Use **version 0.2.0** or later: it speaks protocol 2, the only version AgentRuntime accepts, and adds [command delivery policies](/devices/reliability) and [reliable events](/devices/events). Boards with 0.1.0 must be updated. It has not yet been run on a physical board. Version 0.1.0 was tested on the MicroPython unix port (versions 1.24.1 and 1.29.0), where it passed every check of the [conformance server](/devices/compatibility-and-porting#conformance-checklist) and connected to AgentRuntime over TLS.
 </Note>
 
 **What you need:**
@@ -22,13 +22,13 @@ Install the package with `mip`. On the board, after connecting to Wi-Fi in the R
 
 ```python
 import mip
-mip.install("github:agentruntime-io/edge-micropython", version="v0.1.0")
+mip.install("github:agentruntime-io/edge-micropython", version="v0.2.0")
 ```
 
 Or from your computer, with the board on USB:
 
 ```bash
-mpremote mip install github:agentruntime-io/edge-micropython@v0.1.0
+mpremote mip install github:agentruntime-io/edge-micropython@v0.2.0
 ```
 
 This copies the `agentruntime_edge` package (five files) to `/lib` on the board. It needs nothing else: `asyncio`, `ssl` and `ntptime` are part of the ESP32 and Pico W firmware.
@@ -144,9 +144,9 @@ await r.emit("button_pressed", {"count": 3})                 # or key="press-42"
 r.emit_nowait("button_pressed", {"count": 3})                # the same, from code that is not async
 ```
 
-Each event has a payload schema; without one, any JSON object is accepted. `emit()` sends the event with a unique key so AgentRuntime starts at most one workflow per event, even if the device sends it twice. Pass your own `key` if you keep a counter in flash, so a key survives a restart.
+Each event has a payload schema; without one, any JSON object is accepted. `emit()` puts the event in the board's outbox with a unique id, and the package sends it, and sends it again after a reconnect, until AgentRuntime confirms it. AgentRuntime stores and fires each id once. This works while the board is offline too. Pass your own `key`, such as an order number, if two different events must count as one.
 
-`emit()` returns `False` when the event was not sent. `edge.last_error` says why: `not_connected`, `not_accepted`, `unknown_event`, `rate_limited` or `too_large`. Events are not stored on the device while it is offline.
+`emit()` returns its outcome as a string, such as `persisted`, `buffered_volatile` or `rejected_capacity`. Events are kept in RAM unless you declare them `persistent`, which the package stores in files on the board. See [Reliable events and history](/devices/events) for the outcomes and the durability settings, and the package README for how to declare them in Python.
 
 To start a workflow from an event, add a [device trigger](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event).
 
@@ -179,7 +179,7 @@ def apply(desired):
 
 A device without an `on_desired` handler ignores desired states.
 
-The package also answers AgentRuntime's recheck after a reconnect: for a command whose answer was lost when the connection dropped, it sends the answer it remembers, without running the command again.
+The package also answers AgentRuntime's questions about commands whose answer was lost, from its memory or its command journal, without running anything again. Commands interrupted by a restart can be settled with a resolver decorated with `@edge.on_interrupted`. See [How unknown commands get resolved](/devices/reliability#how-unknown-commands-get-resolved).
 
 ## Many boards
 

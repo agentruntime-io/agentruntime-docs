@@ -64,6 +64,7 @@ Devices with no network of their own (Zigbee, Bluetooth, LoRa, serial) connect t
 | Free RAM | TLS and buffers | Roughly 40 KB or more for TLS on small chips. This is an estimate; measure on your board. |
 | A millisecond timer | Pings, timeouts, command expiry | No real-time clock or NTP needed |
 | Somewhere to keep the secret | It must survive a restart | Flash, a config file, or compiled in for prototypes |
+| Persistent storage (optional) | The command journal and persistent events | NVS, a file system or a file. Without it, journaled commands are [unavailable](/devices/reliability#commands-that-need-a-journal) and events are kept in RAM only. |
 
 **Clock.** With the default Arduino-ESP32 core, TLS does not check certificate dates, so the board needs no synced clock, and command expiry uses relative milliseconds. Production firmware may turn on date checks; then it needs NTP before connecting.
 
@@ -73,7 +74,7 @@ The library has two parts, so most of it is reused on every board:
 
 | Part | What it does | Board-specific? |
 |------|-------------|:---------------:|
-| **Protocol core** | Builds and checks the capability document, says hello, answers pings, runs commands through your handlers, remembers the last 32 command ids per device, enforces command expiry, sends events and state within the limits, reconnects with backoff and jitter | No (C++17, ArduinoJson 7) |
+| **Protocol core** | Builds and checks the capability document, says hello, answers pings, runs commands through your handlers with the checks of [protocol 2](#commands), keeps the command journal and the event outbox, sends events and state within the limits, answers rechecks, reconnects with backoff and jitter | No (C++17, ArduinoJson 7) |
 | **Transport adapter** | Opens the TLS WebSocket with the header, sends and receives text messages, reports connect and disconnect, gives the time in milliseconds and random numbers | Yes, one per network stack |
 
 An adapter implements one interface, `EdgeTransport`:
@@ -114,27 +115,46 @@ Implement the protocol exactly: the server does not adapt to clients. When you p
 
 ### The protocol
 
-**Connect.** Open `wss://router.agentruntime.io/v1/edge/connect` with the header `Authorization: Bearer <secret>`. Never put the secret in the URL. A `401` means the secret is wrong, rotated or revoked; a `503` means AgentRuntime could not check it. Back off and retry on both, never fast.
+This is **protocol 2**, used from library version 0.2.0. AgentRuntime accepts only protocol 2: a `hello` with `"v": 1` is answered with the error `unsupported_version`, and the connection is closed.
 
-**Messages.** Text messages, each a JSON object with `"v": 1`, a `type` and, where needed, an `id`. Ignore messages with another `v` and types you do not know.
+**Connect.** Open `wss://router.agentruntime.io/v1/edge/connect` with the header `Authorization: Bearer <secret>`. Never put the secret in the URL. A `401` means the secret is wrong, rotated or revoked; a `503` means AgentRuntime could not check it, or is restarting. Back off and retry on both, never fast. When a `503` carries `Retry-After`, wait that many seconds (at most 60) instead.
+
+**Messages.** Text messages, each a JSON object with `"v": 2`, a `type` and, where needed, an `id`. Ignore types you do not know. The same messages travel over [MQTT](/devices/mqtt), one per MQTT message.
 
 | Step | You send | You receive |
 |------|----------|-------------|
-| After connecting | `{"v":1,"type":"hello","fw":"<firmware version>","capabilities":{…}}` | `{"v":1,"type":"welcome","endpoint_id":"ep_…","accepted":{…},"pending":{…}}` |
-| Every 30 s | `{"v":1,"type":"pong"}`, echoing the ping's `id` if it has one | `{"v":1,"type":"ping"}` |
-| A command arrives | `{"v":1,"type":"ack","id":"<command id>","status":"done","result":{…}}`, or `"status":"failed"` with `"error":"<code or message>"` | `{"v":1,"type":"command","id":"…","resource":"relay1","command":"set_relay","args":{…},"ttl_ms":10000}` |
-| Something happened | `{"v":1,"type":"event","resource":"relay1","event":"button_pressed","key":"<unique>","payload":{…}}` | |
-| State changed | `{"v":1,"type":"state","resource":"relay1","state":{…}}` | |
-| A desired state is set (after every `welcome` and on every change) | Apply it, then `{"v":1,"type":"state",…}` | `{"v":1,"type":"desired","resource":"relay1","state":{"relay":true}}` |
-| Outcomes AgentRuntime did not learn | The stored `ack` for each `id` you still remember | `welcome.recheck`: `["cmd_…", …]` |
-| A message was refused | | `{"v":1,"type":"error","code":"…","message":"…"}` |
-| The server closes you | | `{"v":1,"type":"close","reason":"revoked"}`, or `rotated`, `replaced`, `server_shutdown` |
+| After connecting | `{"v":2,"type":"hello","fw":"<firmware version>","capabilities":{…},"device":{…}}` | `{"v":2,"type":"welcome","endpoint_id":"ep_…","epoch":12,"generation":3,"accepted":{…},"pending":{…},"unavailable":{…},"limits":{…},"recheck":[…],"recheck_more":false,"journal_ack":[…],"queued":0}` |
+| Every 30 s | `{"v":2,"type":"pong"}`, echoing the ping's `id` if it has one | `{"v":2,"type":"ping"}` |
+| A command arrives | Journaled commands: `stage` `received`, then `stage` `executing`. Then `{"v":2,"type":"ack","id":"<command id>","status":"done","result":{…}}`, or `"status":"failed"` with `"error":"<code or message>"`. A refusal: `{"v":2,"type":"error","id":"<command id>","code":"expired"}`. | `{"v":2,"type":"command","id":"…","seq":41,"epoch":12,"resource":"relay1","command":"set_relay","args":{…},"ttl_ms":10000,"journal":true,"order":"latest"}` |
+| Something happened | `{"v":2,"type":"event","id":"3.7.18","resource":"relay1","event":"button_pressed","key":"<optional>","payload":{…},"age_ms":120}` | `{"v":2,"type":"event_ack","ids":["3.7.18"],"refused":[]}` |
+| Events were dropped | `{"v":2,"type":"events_dropped","id":"3.7.25","resource":"relay1","event":"temp","ranges":[[19,24]],"count":6,"reason":"overflow"}` | `event_ack`, as for events |
+| State changed | `{"v":2,"type":"state","resource":"relay1","state":{…},"sseq":5,"age_ms":0}`, or with state history `{"v":2,"type":"state","id":"3.7.19","history":true,…}` | `event_ack` for a history state |
+| A desired state is set (after every `welcome` and on every change) | Apply it, then send `state` | `{"v":2,"type":"desired","resource":"relay1","state":{"relay":true}}` |
+| AgentRuntime asks about commands | One `outcome` per item: `{"v":2,"type":"outcome","id":"…","seq":41,"status":"done","result":{…}}` | `welcome.recheck`, or later `{"v":2,"type":"recheck","items":[…],"more":false}` |
+| AgentRuntime stored a command's outcome | Nothing: mark the journal entries retired | `{"v":2,"type":"journal_ack","seqs":[41,42]}`, or `welcome.journal_ack` |
+| Storage health changed | `{"v":2,"type":"health","storage":{…}}` | |
+| Going to sleep | `{"v":2,"type":"sleep","for_s":900}`, then disconnect | |
+| A message was refused | | `{"v":2,"type":"error","code":"…","message":"…"}` |
+| The server closes you | | `{"v":2,"type":"close","reason":"revoked"}`, or `rotated`, `replaced`, `server_shutdown` (with `reconnect_after_ms`) |
 
-`welcome.accepted` and `welcome.pending` map each device key to command names that can be used, or that wait for an admin's approval, for example `"accepted":{"relay1":["set_relay"]}`. A device listed in `accepted` may send events and state. The server may send another `welcome` later; replace the sets when it does.
+#### `hello` and `welcome`
 
-`desired` names only the keys AgentRuntime wants set; they already passed the device's `state_schema`. Apply them, then report your state. AgentRuntime shows the device in sync when the reported state has the same values for those keys. The same desired state arrives again after every reconnect, so applying it must be idempotent. See [Desired state](/devices/desired-state).
+`hello.device` describes the device's storage: `boot` (a counter kept in flash, raised at every start), `generation` (the one you stored, `0` if none), `journal` (`{"id": "<8 hex characters>", "slots": 8}`, only with a persistent journal), `outbox` (`{"ram": 64, "persistent": 16}`), `storage` (the [storage health](/devices/reliability#storage-health) block), and `features` (`journal`, `outbox`). A device without persistent storage sends a random `boot`, `generation` 0 and no `journal` or `outbox`.
 
-`welcome.recheck` lists command ids whose answer AgentRuntime never received, because the connection dropped after it sent them. Answer each one you still remember with the same `ack` you stored, without running the command again. Send nothing for the others; their outcome stays `unknown`. See [When the outcome is unknown](/devices/commands#when-the-outcome-is-unknown).
+`welcome` answers with:
+
+| Field | What to do with it |
+|-------|-------------------|
+| `epoch` | The number of this connection. Keep it, and refuse every command whose `epoch` differs. |
+| `generation` | Store it with your journal and use it in event ids from now on. It changes after a [storage reset](/devices/reliability#storage-reset); start `boot` again at 1 when it does. |
+| `accepted`, `pending` | Each device key mapped to the command names that can be used, or that wait for an admin's approval, for example `"accepted":{"relay1":["set_relay"]}`. A device listed in `accepted` may send events and state. |
+| `unavailable` | Commands that cannot be used now, with the reason, for example `{"relay1":{"dispense":"journal_required"}}` |
+| `limits` | `events_per_s` (10), `event_burst` (50), `replay_per_s` (20), `replay_burst` (50), `event_window` (8), and the other limits |
+| `recheck`, `recheck_more` | The first batch of commands AgentRuntime asks about (below) |
+| `journal_ack` | Command sequence numbers whose outcome AgentRuntime has stored |
+| `queued` | How many queued commands AgentRuntime is about to send. See [Sleepy devices](/devices/mqtt#sleepy-devices). |
+
+The server may send another `welcome` later; replace the sets when it does.
 
 **Capability document** (in `hello`):
 
@@ -172,21 +192,71 @@ Implement the protocol exactly: the server does not adapt to clients. When you p
 | `input_schema` | Optional. Missing means the command takes no arguments. |
 | Schemas | JSON Schema draft 2020-12, at most 16 KB each, nested at most 32 levels. `$ref` must be local (start with `#`). |
 | Text | `name` at most 200 characters, `description` at most 1000 |
+| Delivery and durability | Optional `delivery`, `max_queue_s`, `tracking`, `retry` and `max_trigger_age_s` on commands; `durability`, `fallback`, `overflow` and `max_age_s` on events; `state_history` on devices. See [Declare a policy](/devices/reliability#declare-a-policy) and [Durability](/devices/events#durability). |
 | Unknown fields | Refused, so a typo is reported rather than dropped |
 | Size | The whole document at most 128 KB, and the `hello` message at most 64 KB |
 
+#### Commands
+
+Check every `command` in this order. Each refusal means **not executed**: answer it with an `error` message carrying the command's `id` and the code, and do not run it.
+
+1. `epoch` equals the current `welcome`'s, else `stale_session`. Refuse every command that arrives before the first `welcome`.
+2. Less than `ttl_ms` has passed since you received it, else `expired`. `ttl_ms: 0` is always expired.
+3. **Repeat:** if you have an answer for this `id` (in RAM, the last 32 ids per device, or in the journal), send that answer again with `"replayed": true`, without running the command. A journal entry still running answers `stage` `executing`; an interrupted one answers `outcome` `executing` with `"interrupted": true`.
+4. A journaled command (`"journal": true`) whose `seq` is not above the journal's high-water mark, and that is not in the journal: `stale_command`.
+5. With `"order": "latest"`, a `seq` lower than the highest you ran for the same device and command: `superseded`.
+6. A journaled command needs a free slot and two flash writes from the budget, else `journal_full`, `journal_busy` or `storage_failed`.
+7. Run it. For a journaled command: send `stage` `received`, write the entry as executing, send `stage` `executing`, run the handler, write the outcome, then send `ack`. If the outcome write fails, still send the true `ack` with `"recorded": false`.
+
+Hold a lock while you admit a command, and do not let a connection change happen in the middle. A handler already running when the connection changes finishes; send its `ack` after the next `welcome`.
+
+#### The journal
+
+The journal keeps journaled commands in flash: entries of at most 256 bytes with the id, `seq`, generation, status (`x` executing, `i` interrupted, `d` done, `f` failed, `v` resolved), and the result (a result over 192 bytes is stored as null and marked). An `x` entry found at start-up becomes `i`. Reuse slots in this order: retired done, failed or resolved entries, oldest first; then unretired ones, oldest first. Never reuse an `x` or an unretired `i`. An entry is retired when `journal_ack` names its `seq`. When an entry is overwritten, remember the highest `seq` it replaced, so a late copy of an evicted command is still refused (`stale_command`).
+
+The Arduino library's `PORTING.md` lists every constant and the full rules. Implement the journal only if your device has persistent storage; without one, do not announce the `journal` feature, and AgentRuntime marks journaled commands unavailable.
+
+#### Recheck
+
+Each `recheck` item is `{"id", "seq", "generation", "boot", "tracking"}`. Answer every item with one `outcome`:
+
+| You find | Answer |
+|----------|--------|
+| The item's `generation` is not yours | `forgotten` |
+| A done, failed or resolved journal entry | That status and result (`"resolved": true` for a resolved entry) |
+| An interrupted journal entry | `executing` with `"interrupted": true` |
+| An entry still running | `executing`; the `ack` follows |
+| An answer in your RAM memory | Its status and result |
+| Not found, `tracking` `journal`, and `seq` above every `seq` your journal has evicted | `not_executed` |
+| Not found, `tracking` `volatile`, the item's `boot` is your current boot, and `seq` above every command `seq` you saw in this boot | `not_executed` |
+| Anything else | `forgotten` |
+
+Never answer `not_executed` unless one of those two rows proves it.
+
+#### Events and the outbox
+
+- Give every event, history state and drop report an id `"<generation>.<boot>.<sequence>"`. The sequence starts at 1 in each boot and goes up by one for every such record, including ones you later drop. Before the first `welcome` of a device without storage, use generation `0`.
+- Keep each record until an `event_ack` lists its id in `ids` (stored) or in `refused` (refused for good). Both are final: remove the record.
+- An `error` message naming a record's id (`rate_limited`, `slow_down`, `unavailable`, `not_ready`) is not final: keep the record and send it again after `retry_after_ms`.
+- Send a record again if it has no answer after 30 seconds on a live connection.
+- After a `welcome`, send waiting records oldest first, with `"replay": true`, within `replay_per_s` and `replay_burst`. Keep at most `event_window` records unanswered at a time.
+- Send `age_ms` (milliseconds since `emit()`, in this boot only), or `ts` (Unix milliseconds) if you have a set clock.
+- When you drop records, send one `events_dropped` record per device, event and reason, with the `ranges` of dropped sequence numbers.
+- Plain `state` carries `sseq`, a counter per boot used only for ordering. It is not an outbox record.
+
 ### Rules your client must follow
 
+- Send `"v": 2` in every message.
 - Send events and state only for devices the last `welcome` accepted, and only events your document declares.
-- Answer a repeated command `id` with the answer you gave the first time. Do not run it again. The library remembers the last 32 ids per device, refusals included.
-- A command has expired once the time since you received it is at least `ttl_ms`, so `ttl_ms: 0` is always expired. Answer an expired command `failed` with error `expired`, and do not run it.
-- Give every event a unique `key`, for example a random boot id plus a counter. AgentRuntime drops duplicates by key.
+- Follow the command checks above, in order. Never run a command whose `epoch` differs from the current `welcome`'s.
+- Answer a repeated command `id` with the answer you gave the first time, marked `"replayed": true`. Do not run it again.
+- Keep every event until it is acknowledged, and follow the outbox rules above.
 - Reconnect after any disconnect with exponential backoff and jitter. After *n* failed connections in a row (*n* = 0 after a `welcome`), wait a random time between cap/2 and cap, where cap = min(60 s, 2^(n+1) s): 1–2 s, 2–4 s, 4–8 s, 8–16 s, 16–32 s, then 30–60 s. Never in a tight loop.
-- After `close` with `rotated` or `replaced`, wait at least 30 s. After `close` with `revoked`, stop reconnecting until the secret changes.
+- After `close` with `server_shutdown`, wait `reconnect_after_ms`, without counting a backoff step and without adding jitter. After `close` with `rotated` or `replaced`, wait at least 30 s. After `close` with `revoked`, stop reconnecting until the secret changes.
 - Drop the connection and reconnect when nothing arrives for 90 s (three missed pings), when the handshake does not finish in 30 s, or when no `welcome` arrives within 30 s of `hello`.
-- Stay under the limits: 64 KB a message, 10 events a second for the endpoint (bursts up to 50), 1 state update a second per device, JSON nested at most 32 levels.
+- Stay under the limits: 64 KB a message, the event and replay rates in `welcome.limits`, 1 plain state update a second per device, JSON nested at most 32 levels.
 - Apply a `desired` state, then report your state. Ignore one for a device you do not have.
-- Answer `welcome.recheck` ids from the same memory as repeated command ids (the last 32 per device).
+- Send a `health` message at most every 5 minutes, and at once when its `degraded` list changes.
 - Make physical commands idempotent where you can (set, not toggle), because a dropped connection can leave a command's outcome unknown.
 
 ### Provisioning
@@ -211,7 +281,11 @@ Content-Type: application/json
 
 The server sends these in `error` messages: `unknown_type`, `unsupported_version`, `invalid_json`, `json_too_deep`, `frame_too_large`, `unsupported_frame`, `not_ready` (an event or state before `welcome`), `invalid_hello`, `invalid_capabilities`, `hello_timeout`, `unavailable`, `invalid_event`, `unknown_resource`, `unknown_event`, `invalid_payload`, `invalid_state`, `rate_limited`, `busy`, `invalid_ack`.
 
-The library puts these in `ack.error`: `expired`, `unknown_resource`, `unknown_command`, `invalid_args`, `busy` (more than 16 commands waiting), `result_too_large`, `failed` (the handler returned false without a message), or the handler's own message.
+Protocol 2 adds: `stale_session` (the relay closes such a connection), `slow_down` (with `retry_after_ms`: wait and send again), `invalid_stage`, `invalid_outcome` and `invalid_event_id`. `event_ack.refused` uses `unknown_resource`, `unknown_event`, `invalid_event`, `invalid_payload`, `invalid_state`, `payload_too_large` and `stale_generation`.
+
+A device refuses a command, without running it, with an `error` message carrying the command's `id` and one of these codes: `stale_session`, `expired`, `stale_command`, `superseded`, `journal_full`, `journal_busy`, `storage_failed`. AgentRuntime records each as **not executed**.
+
+The library puts these in `ack.error`: `unknown_resource`, `unknown_command`, `invalid_args`, `busy` (more than 16 commands waiting), `result_too_large`, `failed` (the handler returned false without a message), or the handler's own message.
 
 ## Conformance checklist
 
@@ -226,7 +300,25 @@ A client is compatible when it passes all of these against the conformance serve
 7. Reconnects with backoff and jitter after the server drops it, and stops after `close` `revoked`.
 8. Stays within every limit under a burst test.
 9. Applies a `desired` state and reports a state carrying it within 10 seconds. Skipped when no device declares a state schema with properties.
-10. After a reconnect, answers a `welcome.recheck` id it remembers with its first `ack`, and leaves an id it never saw unanswered.
+10. After a reconnect, answers each `recheck` item with one `outcome`, as in the [recheck table](#recheck): the first answer for a command it remembers, and `not_executed` or `forgotten` for one it does not.
+11. *(Optional)* The sleep cycle: sends a valid `sleep` message, then hangs up within 5 seconds. Skipped for clients that never sleep.
+
+**Reliability checks.** `go run . -reliability` runs a second list, for clients with a journal and an outbox. It needs a client that keeps its storage across restarts (the libraries' host and unix-port builds take a storage folder):
+
+| Check | What it tests |
+|-------|--------------|
+| RC1 | Crashes and dropped connections at each point of a journaled command, with an exact count of how often the handler ran |
+| RC2 | An outage longer than the outbox can hold: replay order, rates and window, exact drop reports, an empty outbox after the acks |
+| RC3 | A restart with events not yet sent: persistent events keep their ids, the boot goes up, RAM events leave a gap |
+| RC4 | Repeated commands on the same connection, after a reconnect and after a restart: answered `replayed`, run once |
+| RC5 | Late and repeated `event_ack`s; resent events keep their ids |
+| RC6 | A command from an older `epoch` is refused `stale_session`; a handler running across a reconnect answers on the new connection |
+| RC7 | An expired `ttl_ms` is refused, and the handler does not run |
+| RC8 | `drop_oldest` and `drop_newest`, every `emit()` outcome, budget exhaustion and RAM fallback |
+| RC9 | After `close` `server_shutdown`, waits `reconnect_after_ms` and no longer than 2 s more, then replays |
+| RC10 | Journal rules: eviction, `journal_full`, retirement by `journal_ack`, late copies refused, the resolver, a storage reset, latest-wins |
+
+`go run . -mqtt` runs the checklist over MQTT instead of the WebSocket.
 
 A client that supports [provisioning](#provisioning) also passes the optional check **P**: it trades the provisioning key once, then connects with the stored secret.
 
