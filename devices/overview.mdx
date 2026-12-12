@@ -24,6 +24,9 @@ This page explains the parts and who can do what. To set one up, follow these pa
   <Card title="Use a device in a workflow" icon="workflow" href="/devices/use-devices-in-workflows">
     Send commands, read state, and start workflows from device events.
   </Card>
+  <Card title="Shelly, Tasmota and MQTT devices" icon="radio" href="/devices/third-party-mqtt">
+    Connect off-the-shelf MQTT devices by configuration. Coming soon.
+  </Card>
   <Card title="Local MCP servers" icon="server" href="/devices/local-mcp-servers">
     Use an MCP server on your own computer without a tunnel.
   </Card>
@@ -151,6 +154,7 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 ## What it does not do yet
 
 - **MQTT is not switched on yet.** Devices connect over the WebSocket. See [Connect over MQTT](/devices/mqtt).
+- **Shelly, Tasmota and other off-the-shelf MQTT devices cannot join yet.** They need MQTT over TLS on port 8883, which is not available. See [Connect a Shelly, Tasmota or other MQTT device](/devices/third-party-mqtt).
 - **Commands wait at most a day.** A [queued command](/devices/commands#queue-a-command-for-an-offline-device) that the device does not pick up within `queue_for_s` expires. Command records are kept for 30 days.
 - **Secrets, not certificates.** Each endpoint has one secret. Per-device certificates and over-the-air updates are not available. To set up many boards, use [provisioning](/devices/provisioning).
 
@@ -164,6 +168,7 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 - [Device compatibility and porting](/devices/compatibility-and-porting)
 - [Roles and permissions](/platform/roles-permissions)
 - [Get started with an ESP32](/devices/esp32-quickstart)
+- [Connect a Shelly, Tasmota or other MQTT device](/devices/third-party-mqtt)
 - [Queued commands and command history](/devices/commands)
 - [Command delivery and reliability](/devices/reliability)
 - [Reliable events and history](/devices/events)

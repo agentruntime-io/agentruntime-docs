@@ -193,6 +193,7 @@
           "devices/use-devices-in-workflows",
           "devices/local-mcp-servers",
           "devices/mqtt",
+          "devices/third-party-mqtt",
           "devices/commands",
           "devices/reliability",
           "devices/events",

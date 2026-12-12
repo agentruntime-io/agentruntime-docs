@@ -1,0 +1,211 @@
+---
+title: Connect a Shelly, Tasmota or other MQTT device (coming soon)
+sidebarTitle: Shelly, Tasmota and MQTT devices
+description: Connect off-the-shelf MQTT switches and sensors by configuration instead of firmware, and learn what such best-effort devices can and cannot promise.
+---
+
+<Warning>
+  **Coming soon.** Third-party devices connect with MQTT over TLS on port 8883, and that endpoint is **not available yet**. Shelly and Tasmota cannot use MQTT over a WebSocket, so they cannot join until it is. This page describes how it will work. The Console will show the server address and port to use once they exist; none are given here.
+</Warning>
+
+Many smart plugs, relays and sensors already speak MQTT: Shelly devices, boards running Tasmota, and others. You can connect them without writing firmware. Instead you pick a **template**, AgentRuntime gives you a few settings to paste into the device, and AgentRuntime translates the device's own MQTT messages into commands, events and state.
+
+To workflows, agents, triggers, approvals, grants and the Console, such an **adapted device** looks like any other device. It uses the same `devices_list`, `device_state` and `device_command` tools, and its events start the same [device triggers](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event).
+
+## Best effort: what an adapted device cannot do
+
+A device running the [Arduino library](/devices/arduino-library) or the [MicroPython package](/devices/micropython) keeps a command journal and an event outbox, so AgentRuntime can make firm promises about it. A Shelly or Tasmota device has neither. AgentRuntime marks it **best effort** and tells you so everywhere: a **Best effort** badge in the Console, `guarantees: "best_effort"` on the endpoint and its devices, and `guarantee: "best_effort"` on its commands.
+
+| | Devices with our library | Adapted devices (best effort) |
+|--|--------------------------|-------------------------------|
+| Repeated commands | Answered from memory or the journal, never run twice | **Run again.** The device has no memory of command ids. |
+| [Delivery policies](/devices/reliability#delivery-policies) | All four | `online_only` (the default) and `desired_state` only. `queue_until_expiry`, `confirmed` and journal tracking are refused when you save the mapping. |
+| Outcome of a command | The device's answer, stages, and proof of whether it ran | Read from the device's reply or from its next state, as the template says (`confirm_by`). Without either, the command ends `unknown`, `not_confirmable`. |
+| Commands with an unknown outcome | Resolved by asking the device | Never resolved: the device always answers that it does not remember |
+| Events while offline | Kept on the device and sent later | **Lost.** Also lost while AgentRuntime restarts. |
+| Duplicate events | Each event id stored once | The same message on the same topic within 2 seconds (`dedupe_window_s`) counts once. Later repeats count again. |
+| Event time | From the device's clock or timer | From the message's own time field when the template reads one, otherwise the time AgentRuntime received it |
+| State | Latest state, and optional history | Latest state from the device's status messages. On every connection AgentRuntime asks the device for its status again, so a missed change is caught up. |
+
+Choose a device with our library when a command must never run twice or an event must never be lost.
+
+`done` from a command whose template has no way to confirm it is not proof. Agents see each command's `confirm_by` in `devices_list`, and the endpoint's `guarantees`, so they can tell.
+
+## Templates
+
+| Template | For | What you get |
+|----------|-----|--------------|
+| `shelly_gen2_switch` | Switch channels of Shelly Plus, Pro and Gen3 devices (Plus 1, Plus 1PM, Plus 2PM, Pro 4PM, 1 Gen3 …). Variable `channel` (0 to 3, default 0). | State `on`, `power_w`, `energy_wh`, `temp_c`. Event `input` (`single_push`, `double_push`, `long_push`, `btn_down`, `btn_up` and others). Commands `set` (`desired_state`, confirmed by the device's reply) and `toggle` (`online_only`, confirmed by the reply). |
+| `shelly_gen2_input` | Shelly Plus i4 and other Gen2 or Gen3 inputs. Variable `channel`. | Event `input`. State `pressed`, for inputs in switch mode. |
+| `tasmota_switch` | Tasmota relays. Variables `relay` (1 to 8) and `relays` (how many the device has). | State `on`. Command `set` (`desired_state`, confirmed when the device reports the new state). |
+| `tasmota_sensor` | Tasmota sensors reported in `tele/SENSOR`, such as DS18B20, AM2301, BME280 or SHT3X. Variables `sensor`, `fields` (up to 16 readings) and `reading_event`. | State fields of your choice. Optionally an event `reading` for each report. |
+| `generic_switch` | Any MQTT switch whose topics and payloads you can set. Variables `state_topic`, `command_topic`, `on_payload`, `off_payload`, `state_path`. | State `on`. Command `set` (`desired_state`, confirmed by the state). |
+| `generic_sensor` | Any MQTT sensor that publishes JSON or a plain value. Variables `topic` and `fields`. | State fields of your choice |
+
+A saved device keeps the template version it was made from. A later version of the template never changes it.
+
+## Add an adapted device
+
+In the Console:
+
+1. Open **Devices**, click **Add device**, and choose **Third-party MQTT device**.
+2. Pick a template, name the device, and fill in the template's variables.
+3. The endpoint is created, and its settings are shown **once**, with the secret filled in. Copy them into the device (below).
+
+With the API, create the endpoint with the template (scope `edge:write`):
+
+```bash
+curl -X POST "$AR_API/v1/edge/endpoints" \
+  -H "Authorization: Bearer $AR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Hall light", "protocol": "adapted", "adapter": {"template": "shelly_gen2_switch", "vars": {"channel": 0}}}'
+```
+
+The answer has the `endpoint`, its `secret`, and `settings`: the text to give the device, with the secret filled in, plus the `username`, `client_id` and `topic_base`. Like every secret, it is shown only this once. `GET /v1/edge/adapter-templates` lists the templates with their variables and settings.
+
+### How a device signs in
+
+| | Value |
+|--|-------|
+| Username | The endpoint id (`ep_…`). Required: AgentRuntime finds the endpoint by it. |
+| Password | The endpoint secret |
+| Client id | Anything up to 128 characters. The templates use the endpoint id. |
+| Topics | Everything under `edge/ext/<endpoint id>/` |
+| TLS | Required. The server certificate chains to Amazon Root CA 1. |
+
+A device may publish and subscribe anywhere under its own `edge/ext/<endpoint id>/`. Firmware also talks to shared topics, such as a Shelly announce or a Tasmota group topic. AgentRuntime ignores those: a publish outside the device's space is dropped without disconnecting it, and a subscription outside it is accepted but never receives anything. Retained messages and last-will messages are accepted, used to read the device's state and whether it is online, and never stored or passed on.
+
+### Shelly Gen2 and Gen3
+
+The settings are one `MQTT.SetConfig` call, for example sent from the device's local web interface or its RPC endpoint:
+
+```json
+{"id": 1, "method": "MQTT.SetConfig", "params": {"config": {
+  "enable": true,
+  "server": "<server>:<port>",
+  "client_id": "<endpoint id>", "user": "<endpoint id>", "pass": "<secret>",
+  "ssl_ca": "ca.pem",
+  "topic_prefix": "edge/ext/<endpoint id>",
+  "rpc_ntf": true, "status_ntf": true, "enable_control": true}}}
+```
+
+Copy the version the Console shows, which has every value filled in. Then restart the device with `Shelly.Reboot`.
+
+- `enable_control` must be `true`: AgentRuntime sends commands and status requests through it.
+- The device must have internet time (SNTP, on by default). Shelly firmware 2.0.0 and later checks certificate dates, so a device without the right time cannot connect.
+- Shelly speaks TLS 1.2. That is enough.
+- `ssl_ca: "ca.pem"` uses the device's built-in certificate list. Shelly does not publish which roots it holds, and older Gen2 firmware may hold fewer. If the connection fails, upload Amazon Root CA 1 with `Shelly.PutUserCA` and set `ssl_ca` to `user_ca.pem`.
+- The longest password Shelly accepts is not documented. Our secrets are about 92 characters; this has not yet been tested on a device.
+
+### Tasmota (ESP32)
+
+The settings are one `Backlog` line to type into the Tasmota console:
+
+```text
+Backlog MqttHost <server>; MqttPort <port>; MqttUser <endpoint id>; MqttPassword <secret>; MqttClient <endpoint id>; FullTopic edge/ext/<endpoint id>/%prefix%/; SetOption103 1; SetOption132 0
+```
+
+Copy the version the Console shows, with every value filled in.
+
+- `SetOption103 1` turns TLS on. `SetOption132 0` checks the server against Amazon Root CA 1, which Tasmota has built in.
+- `Backlog` splits commands at `;`, so no value may contain one. AgentRuntime secrets never do.
+- A device with one relay calls it `POWER`, unless `SetOption26` is on. Set the template's `relays` to how many relays the device has.
+- Tasmota sends sensor readings every `TelePeriod` seconds (300 by default). `TelePeriod 60` reports every minute.
+
+### Which devices can join
+
+| Device | Can join | Why |
+|--------|:--------:|-----|
+| Shelly Plus, Pro and Gen3 | Yes, once port 8883 is available | MQTT over TLS |
+| Shelly Gen1 (Shelly 1, 1PM, 2.5 …) | No | No MQTT over TLS |
+| Tasmota on ESP32 (`tasmota32` builds) | Yes, once port 8883 is available | TLS in every ESP32 build, with Amazon Root CA 1 built in |
+| Tasmota ZBBridge | Yes, once port 8883 is available | TLS built in |
+| Tasmota on ESP8266, precompiled builds | No | No TLS. A build you compile yourself with `USE_MQTT_TLS` may work, but may not fit boards with 1 MB of flash. |
+| Other MQTT devices | If they can use TLS and trust Amazon Root CA 1 | Use the generic templates, or a custom mapping |
+
+## Custom mappings
+
+When no template fits, write the mapping yourself. A mapping is JSON, at most 32 KB. It says which topics carry state and events, and what to publish for each command. `{base}` always means `edge/ext/<endpoint id>`.
+
+```json
+{
+  "v": 1,
+  "online": {"topic": "{base}/online", "online": "true", "offline": "false"},
+  "on_connect": [{"topic": "{base}/command", "text": "status_update"}],
+  "resources": {
+    "switch0": {
+      "name": "Hall light",
+      "state_schema": {"type": "object", "properties": {"on": {"type": "boolean"}}},
+      "state": [
+        {"topic": "{base}/status/switch:0", "set": {"on": {"path": "$.output", "type": "boolean"}}}
+      ],
+      "events": {
+        "input": {"topic": "{base}/events/rpc", "match": {"$.method": "NotifyEvent"},
+                  "each": "$.params.events[?(@.component=='input:0')]",
+                  "payload": {"event": {"path": "$.event", "type": "string"}},
+                  "ts": {"path": "$.ts", "unit": "s"}, "dedupe_window_s": 2}
+      },
+      "commands": {
+        "set": {"class": "undoable", "delivery": "desired_state",
+                "input_schema": {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"], "additionalProperties": false},
+                "publish": {"topic": "{base}/rpc", "json": {"id": "{seq}", "src": "{base}/ar", "method": "Switch.Set", "params": {"id": 0, "on": "{args.on}"}}},
+                "confirm_by": {"reply": {"topic": "{base}/ar/rpc", "match": {"$.id": "{seq}"}, "ok": "$.result", "error": "$.error.message"}},
+                "timeout_s": 10}
+      }
+    }
+  }
+}
+```
+
+| Part | Rules |
+|------|-------|
+| `online` | A topic and the payloads that mean online and offline, such as the device's last will. Offline ends the connection. |
+| `on_connect` | Up to 8 messages published every time the device connects, usually a request for its full status |
+| `resources` | Up to 32 devices, each with a `name`, a `state_schema`, and up to 32 state rules, 32 events and 32 commands. Names follow the usual [rules](/devices/compatibility-and-porting#the-protocol). |
+| Topics | Must start with `{base}/`, at most 256 bytes. Topics you listen on may use `+` and a final `/#`; topics you publish to may not. |
+| Placeholders | `{base}`, `{endpoint_id}`, `{vars.name}` (or `{name}`), `{seq}` (a number unique to the command), `{id}` (the command id) and `{args.path}`. A placeholder that is a whole JSON string keeps its type, so `"{args.on}"` becomes `true`. Filters: `\|onoff` (`on`/`off`), `\|ONOFF`, `\|int`, `\|json`. |
+| Paths | A small JSONPath: `$`, `.name`, `['name']`, `[n]`, `[*]`, and filters such as `[?(@.k=='v')]`. `$text` takes the whole payload as text, for devices that send `ON` instead of JSON. `match` compares values with fixed ones, `each` makes one item per array element, and `root` narrows the message first. |
+| Values | `boolean` (from `true`/`false`, `1`/`0`, `on`/`off`, `ON`/`OFF`), `number`, `integer`, `string`, or an `enum` with a `map` from the device's values to yours. A value that cannot be converted is left out, and counted. |
+| State rules | Each matching message sets the fields it names. With `merge` it updates the last known state, otherwise it replaces it. State is sent at most once a second per device. |
+| Events | Each matching item is an event. `ts` reads the event's own time, in seconds or milliseconds. `dedupe_window_s` is 0 to 60 seconds, 2 by default. |
+| Commands | `publish` sends `json` or `text`, optionally with a `qos`. `confirm_by` says how AgentRuntime learns the outcome: `reply` (a reply topic with `ok` and `error` paths: `done` or `failed`), `state` (a state field that must take a value within `timeout_s`), or `none` (the command ends `unknown`, `not_confirmable`). `timeout_s` is at most 300. With no reply or state in time, the command ends `unknown`. |
+| Delivery | `online_only` or `desired_state` only |
+
+### Check a mapping before you save it
+
+Preview what the mapping makes of a message, without a device:
+
+```bash
+curl -X POST "$AR_API/v1/edge/endpoints/$ENDPOINT_ID/adapter/preview" \
+  -H "Authorization: Bearer $AR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"topic": "status/switch:0", "payload": {"id": 0, "output": true, "apower": 8.4}}'
+```
+
+- `topic` may be relative to `{base}`, as here, or the full topic. A JSON string as `payload` is sent as plain text (for example `"ON"`).
+- Add `mapping` to the body to test a mapping you have not saved yet.
+- The answer lists the messages AgentRuntime would produce, and any publishes back to the device. When nothing comes out, `why` says why, for example `unmatched`, `fields_dropped`, `state_invalid`, `event_duplicate` or `no_change`.
+
+In the Console, the device's **Adapter** tab has the same preview: paste a topic and a payload.
+
+### Save or change a mapping
+
+| Request | What it does |
+|---------|-------------|
+| `GET /v1/edge/endpoints/{id}/adapter` | The template and version, the mapping, the settings (with the secret left out), and each command's `confirm_by` and delivery |
+| `PUT /v1/edge/endpoints/{id}/adapter` | Save `{"template", "vars"}` or `{"mapping"}`. Add `"dry_run": true` to only check it. Also turns an ordinary device endpoint into an adapted one. |
+| `DELETE /v1/edge/endpoints/{id}/adapter` | Turn it back into an ordinary endpoint. Only while the device is offline. |
+
+A mapping that breaks a rule is refused with `422 invalid_adapter`, and `details.errors` lists each problem with its `path`, such as `vars.channel` or `mapping.resources.switch0.commands.set.delivery`.
+
+A saved change applies at the device's next connection. If the device is online, AgentRuntime disconnects it with the reason `reconfigured`, the device reconnects on its own, and the answer says `reconnected: true`. New commands, and changes to existing ones, still wait for an admin's [approval](/devices/overview#approval-of-capability-changes). Every change is recorded in the audit log.
+
+In lists, filter with `protocol=adapted` or `protocol=native`, for example `GET /v1/edge/endpoints?protocol=adapted`.
+
+## Related
+
+- [Connect over MQTT](/devices/mqtt)
+- [Command delivery and reliability](/devices/reliability)
+- [Reliable events and history](/devices/events)
+- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Devices overview](/devices/overview)

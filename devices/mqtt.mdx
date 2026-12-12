@@ -92,8 +92,13 @@ While the device sleeps:
 
 Events still in RAM when the board powers down are lost. Declare important events `persistent`. See [Sleepy devices](/devices/events#sleepy-devices).
 
+## Shelly, Tasmota and other MQTT devices
+
+This page is about devices running our library. Off-the-shelf MQTT devices, such as Shelly and Tasmota, connect differently: with their own MQTT messages, translated by a template, on their own topics. That is also coming soon. See [Connect a Shelly, Tasmota or other MQTT device](/devices/third-party-mqtt).
+
 ## Related
 
+- [Connect a Shelly, Tasmota or other MQTT device](/devices/third-party-mqtt)
 - [Connect a device](/devices/connect-a-device)
 - [Write firmware with the Arduino library](/devices/arduino-library)
 - [Queued commands and command history](/devices/commands)
