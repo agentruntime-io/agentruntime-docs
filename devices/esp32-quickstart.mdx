@@ -7,7 +7,7 @@ description: From an empty ESP32 to a board that workflows and agents can comman
 This page takes you from a bare ESP32 to a board that a workflow can switch and whose button starts a workflow. It brings together what you need from the other devices pages, in order. You can also hand this page to a coding assistant, together with a sentence about your board and what it should do, and let it write the sketch.
 
 <Note>
-  This guide uses the Arduino library **AgentRuntimeEdge 0.2.0** (protocol 2). Earlier versions cannot connect to AgentRuntime any more. So far the library has run against AgentRuntime only on an emulated ESP32 (Wokwi and Espressif QEMU), not on a physical board.
+  This guide uses the Arduino library **AgentRuntimeEdge 0.3.0** (protocol 2). Earlier versions cannot connect to AgentRuntime any more. So far the library has run against AgentRuntime only on an emulated ESP32 (Wokwi and Espressif QEMU), not on a physical board.
 </Note>
 
 ## What you need
@@ -25,14 +25,14 @@ Optional: connect your AI assistant to the [Platform MCP](/api/platform-mcp) (`h
 
 ## 1. Install the tools
 
-In the Arduino IDE, open **Boards Manager**, install **esp32** by Espressif, then open **Library Manager** and install **AgentRuntimeEdge** 0.2.0. It brings ArduinoJson and WebSockets with it.
+In the Arduino IDE, open **Boards Manager**, install **esp32** by Espressif, then open **Library Manager** and install **AgentRuntimeEdge** 0.3.0. It brings ArduinoJson and WebSockets with it.
 
 With `arduino-cli`:
 
 ```bash
 arduino-cli core install esp32:esp32
 arduino-cli lib update-index
-arduino-cli lib install AgentRuntimeEdge@0.2.0
+arduino-cli lib install AgentRuntimeEdge@0.3.0
 ```
 
 ## 2. Add an endpoint
