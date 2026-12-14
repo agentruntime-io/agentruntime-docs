@@ -199,6 +199,8 @@
           "devices/desired-state",
           "devices/approvals",
           "devices/provisioning",
+          "devices/device-profiles",
+          "devices/compact-protocol",
           "devices/compatibility-and-porting"
         ]
       },
