@@ -65,7 +65,7 @@ To set up a batch of boards, flash them all with one provisioning key and let ea
 | **Last seen** | When the device was last connected. **Never** before its first connection. While a device stays connected this updates about once a minute. |
 | **Devices** | How many devices the endpoint describes |
 
-AgentRuntime sends the device a ping every 30 seconds. A device that stops answering is marked **Offline**. The endpoint page also shows the firmware version the device reported when it connected.
+The device keeps the connection alive: it sends a `ping` when it has received nothing for the heartbeat interval (120 seconds by default; see [Heartbeat](/devices/compact-protocol#heartbeat)), and AgentRuntime answers `pong`. Any message from the device counts as a sign of life. A device that sends nothing for twice the interval plus 30 seconds is dropped and marked **Offline**. The endpoint page also shows the firmware version the device reported when it connected.
 
 An endpoint can have one connection at a time. If a second connection signs in with the same secret, for example a second board flashed with the same sketch, it replaces the first, and the first is closed with the reason `replaced`. Give every board its own endpoint.
 

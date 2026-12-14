@@ -45,7 +45,7 @@ An MQTT acknowledgement (PUBACK) only means the broker got the message. The guar
 
 | | WebSocket | MQTT |
 |--|-----------|------|
-| Keeping the connection alive | AgentRuntime sends a ping every 30 seconds | MQTT keepalive. AgentRuntime sends no pings. The connection ends when the broker stops hearing from the device for 1.5 times its keepalive. |
+| Keeping the connection alive | The device sends a ping when it has heard nothing for the heartbeat interval, and AgentRuntime answers | MQTT keepalive. AgentRuntime sends no pings. The connection ends when the broker stops hearing from the device for 1.5 times its keepalive. |
 | Largest message | 64 KB | 64 KB. A larger MQTT packet ends the connection, because MQTT 3.1.1 cannot refuse one message. |
 | Messages waiting for the device's acknowledgement | | At most 16 |
 | [Local MCP servers](/devices/local-mcp-servers) | Yes | No. They need the WebSocket; over MQTT they are left out with the error `unsupported_transport`. |

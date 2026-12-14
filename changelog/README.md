@@ -26,6 +26,7 @@ User-facing release notes — one file per release (or rollup). Portico discover
 | `2026-11-25.mdx` | — (per-service releases, no platform tag) | Two-factor authentication (authenticator app) on Profile, Security |
 | `2026-12-10.mdx` | — (per-service releases, no platform tag) | Narrow database and file upload API keys, reading your own runs |
 | `2026-12-09.mdx` | — (per-service releases, no platform tag) | Run start time, templates in arrays, database deletes off by default, run summary and decision answers |
+| `2026-12-14.mdx` | — (per-service releases, no platform tag) | Device profiles, compact protocol, device-driven heartbeat, Arduino Lite build |
 | `_template.mdx` | — | Copy to start the next entry |
 
 **Source of truth:** GitHub release bodies (`gh release view`), cross-checked with git tags.

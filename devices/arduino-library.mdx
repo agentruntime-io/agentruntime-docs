@@ -7,7 +7,7 @@ description: Use the AgentRuntimeEdge library on an ESP32 or a Raspberry Pi Pico
 `AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards and the Raspberry Pi Pico W and Pico 2 W. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use **version 0.2.0** or later: it speaks protocol 2, the only version AgentRuntime accepts, and adds [command delivery policies](/devices/reliability) and [reliable events](/devices/events). Boards with 0.1.x must be flashed again. The library is compiled for the Arduino-ESP32 core 4.0.0. Version 0.1.x ran against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU); no version has been run on physical hardware yet.
+  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use **version 0.2.0** or later (**0.4.0** for the [Lite build](#lite-build) and [device profiles](/devices/device-profiles)): it speaks protocol 2, the only version AgentRuntime accepts, and adds [command delivery policies](/devices/reliability) and [reliable events](/devices/events). Boards with 0.1.x must be flashed again. The library is compiled for the Arduino-ESP32 core 4.0.0. Version 0.1.x ran against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU); no version has been run on physical hardware yet.
 </Note>
 
 **What you need:**
@@ -292,7 +292,7 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 
 - **TLS.** The library checks the server certificate against roots built into the library. On ESP32 no clock or NTP is needed: the default Arduino-ESP32 TLS does not check certificate dates, and command expiry uses the board's millisecond timer. If your production firmware turns on certificate date checks, sync the clock with NTP before connecting. On the Pico boards the adapter sets the clock itself; see [Raspberry Pi Pico W and Pico 2 W](#raspberry-pi-pico-w-and-pico-2-w).
 - **Backoff.** After a drop it waits before trying again, with random jitter: about 1–2 seconds the first time, doubling up to 30–60 seconds. It never retries in a tight loop.
-- **Dead connections.** It reconnects when nothing arrives for 90 seconds (AgentRuntime pings every 30 seconds), or when connecting or the first answer takes more than 30 seconds.
+- **Dead connections.** The board sends a `ping` when it has received nothing for the heartbeat interval (120 seconds unless AgentRuntime says otherwise in `welcome`), and AgentRuntime answers `pong`. It reconnects when nothing arrives for the interval plus 30 seconds, or when connecting or the first answer takes more than 30 seconds. See [Heartbeat](/devices/compact-protocol#heartbeat).
 - **Wrong or revoked secret.** A `401` is reported to your sketch as `Unauthorized` and retried only with the full backoff, never fast. A `503` (AgentRuntime could not check the secret just now) is reported as `Unavailable` and retried the same way.
 - **Invalid declarations.** If your declarations break the rules in [Declare a device](#declare-a-device), the library does not connect and reports `InvalidCapabilities`; `edge.lastError()` names the problem.
 - **Closed by AgentRuntime.** After `rotated` or `replaced` it waits at least 30 seconds before reconnecting. After `revoked` it stops until you call `edge.setKey()` with a new secret.
@@ -332,6 +332,111 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 | `edge.beginProvisioned(provisioningKey, host, port)` | Start with the stored secret, or get one with a [provisioning key](#many-boards-provisioning) (ESP32) |
 | `edge.hasKey()`, `edge.enrollmentPending()`, `edge.forgetStoredKey()` | Provisioning state, and factory reset |
 
+## Lite build
+
+<Note>
+  The Lite build is in edge-arduino **0.4.0**.
+</Note>
+
+`#include <AgentRuntimeEdgeLite.h>` instead of `AgentRuntimeEdge.h` gives the Lite build for small boards such as the ESP8266, the Pico W and the ESP32. It speaks the [compact binary protocol](/devices/compact-protocol) and does not use ArduinoJson: a sketch that includes only this header compiles and links no JSON code. It is header-only.
+
+Lite has the commands, events and state of the full build, the device-driven [heartbeat](/devices/compact-protocol#heartbeat), command dedupe and recheck answers, desired state, and events that are kept in RAM until AgentRuntime confirms them. A sketch moves between the two builds by changing the include, with the typed API shown below.
+
+### Profile mode
+
+Publish a [device profile](/devices/device-profiles), download its Arduino header, and use the generated constants. The board sends only the profile's number, version and hash. This is the example `LiteRelayButton`, which uses the platform profile `platform.relay_button`:
+
+```cpp
+#include <AgentRuntimeEdgeLite.h>
+#include "relay_button_profile.h"          // generated from the published profile
+
+namespace P = RelayButton::Relay1;
+AgentRuntimeEdgeLite edge;
+
+bool setRelay(const EdgeArgs& args, EdgeResult& result) {
+  bool on = args.getBool(P::SetRelay::On);
+  digitalWrite(RELAY_PIN, on ? HIGH : LOW);
+  result.set(P::SetRelay::Result::Relay, on);
+  return true;
+}
+
+void setup() {
+  // ... connect to Wi-Fi ...
+  edge.useProfile(RelayButton::kProfile);
+  edge.onCommand(P::index, P::SetRelay::id, setRelay);
+  edge.begin(EDGE_KEY);
+}
+
+void loop() {
+  edge.loop();
+  // when the button is pressed:
+  //   EdgeFields<8> p;
+  //   p.set(P::ButtonPressed::Count, ++presses);
+  //   edge.emit(P::index, P::ButtonPressed::id, p);
+  // when the relay changes:
+  //   EdgeFields<8> s;
+  //   s.set(P::State::Relay, relayOn);
+  //   edge.report(P::index, s);
+}
+```
+
+### Dynamic mode
+
+Describe the device in the sketch with JSON Schema strings, as in the full build. Values travel as binary maps with text keys, and the platform builds a draft profile from the description. Use **Save as profile** in the Console to turn it into a profile. This is the example `LiteDynamicRelay`:
+
+```cpp
+#include <AgentRuntimeEdgeLite.h>
+
+AgentRuntimeEdgeLite edge;
+EdgeLiteResource* relay;
+
+void setup() {
+  // ... connect to Wi-Fi ...
+  relay = &edge.device("relay1", "Living room switch");
+  relay->command("set_relay",
+                 R"({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"],"additionalProperties":false})",
+                 "undoable", [](const EdgeArgs& args, EdgeResult& result) {
+                   bool on = args.getBool("on");
+                   digitalWrite(RELAY_PIN, on ? HIGH : LOW);
+                   result.set("relay", on);
+                   return true;
+                 });
+  relay->event("button_pressed", R"({"type":"object","properties":{"count":{"type":"integer"}}})");
+  relay->state(R"({"type":"object","properties":{"relay":{"type":"boolean"}}})");
+  edge.begin(EDGE_KEY);
+}
+```
+
+### What Lite does not have
+
+- A persistent command journal and a persistent event outbox. Events are kept in RAM. A command that the platform tracks in a journal is refused with `journal_required` and never runs, so use it only for [commands that do not need a journal](/devices/reliability#commands-that-need-a-journal).
+- Over-the-air updates, MQTT, provisioning with a provisioning key, and key rotation.
+
+Use the full build when you need any of these.
+
+### Sizes
+
+Set sizes at compile time with `#define` lines before the `#include`. The main ones:
+
+| Define | What it sets |
+|--------|--------------|
+| `EDGE_LITE_MAX_RESOURCES`, `EDGE_LITE_MAX_COMMANDS`, `EDGE_LITE_MAX_EVENTS` | How many resources, commands and events the sketch declares |
+| `EDGE_LITE_MAX_RX` | The largest message the board accepts (1,024 bytes on an ESP8266, 4,096 on a Pico W, 8,192 on an ESP32 by default) |
+| `EDGE_LITE_TX` | The send buffer |
+| `EDGE_LITE_OUTBOX_RECORDS`, `EDGE_LITE_RECORD_BYTES` | The RAM outbox for events |
+| `EDGE_LITE_ANSWERS`, `EDGE_LITE_RESULT_INLINE` | How many command answers are remembered for dedupe and recheck |
+| `EDGE_LITE_STATE_BYTES` | The latest state kept per resource |
+| `EDGE_LITE_HEARTBEAT_S` | The heartbeat you ask for (0 is the platform default of 120 seconds) |
+| `EDGE_LOG_LEVEL` | How much the library logs |
+
+Every file of the sketch must see the same values.
+
+Sizes: see the README of the release.
+
+### ESP32 partition scheme
+
+The ESP32 sketches in the library, including those that use the full build, are meant for the **Minimal SPIFFS** partition scheme (1.9 MB app with OTA, 128 KB SPIFFS). In the Arduino IDE choose it under **Tools**, **Partition Scheme**. With arduino-cli use `--fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs`, and with PlatformIO set `board_build.partitions = min_spiffs.csv`. The default scheme leaves too little room for the ESP32-C3 build of the simplest example.
+
 ## Test without a workspace
 
 The library comes with a small **conformance server** in its `conformance` folder. It plays AgentRuntime on your computer and runs the [conformance checklist](/devices/compatibility-and-porting#conformance-checklist) against your device, including desired state, the recheck after a reconnect and, optionally, provisioning. It needs Go:
@@ -352,4 +457,6 @@ Point the device at it with `edge.transport().useTls(false)` and `edge.begin("ar
 - [Secure your device fleet](/devices/hardening)
 - [Connect a device](/devices/connect-a-device)
 - [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
+- [Device profiles](/devices/device-profiles)
+- [Compact protocol and heartbeat](/devices/compact-protocol)
 - [Device compatibility and porting](/devices/compatibility-and-porting)
