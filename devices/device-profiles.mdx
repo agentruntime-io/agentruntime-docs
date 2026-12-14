@@ -61,7 +61,29 @@ If you start with a device that describes itself in code, you can turn that desc
 3. AgentRuntime creates a draft from the announced capability document, numbering resources, commands and events in the order the device declared them. Types are taken from the JSON Schemas where they map cleanly, and `any` is used otherwise.
 4. Review the draft, publish it, and download the generated code.
 
-The same steps are available through the API and the Platform MCP tools. The routes are under `/v1/edge/profiles`: list and create profiles, read and edit versions, `POST /v1/edge/profiles/{id}/versions/{v}/publish`, `.../deprecate`, and `GET .../code`. `POST /v1/edge/endpoints/{id}/profile-draft` is Save as profile.
+The same steps are available through the API. The routes are under `/v1/edge/profiles`: list and create profiles, read and edit versions, `POST /v1/edge/profiles/{id}/versions/{v}/publish`, `.../deprecate`, and `GET .../code`. `POST /v1/edge/endpoints/{id}/profile-draft` is Save as profile.
+
+### Platform MCP tools
+
+An assistant connected to the [Platform MCP](/api/platform-mcp) can manage profiles with these tools. Reading needs `edge:read`. Everything else needs `edge:write`, and publish, deprecate, archive and pinning an expected profile are also in the risk subgroup and should only be done when the user asks.
+
+| Tool | What it does |
+|------|--------------|
+| `edge_profiles_list` | List the workspace's profiles and the platform's, each with its newest published version |
+| `edge_profiles_get` | One profile, with a summary of each version (status and wire hash) |
+| `edge_profile_versions_get` | One version in full: its document, the generated capability document, the wire hash, and the problems that stop a draft from being published |
+| `edge_profile_code_get` | The generated Arduino header or MicroPython module for a published version |
+| `edge_profiles_create` | Create a profile, with a first draft version if you pass a document |
+| `edge_profiles_update` | Change a profile's name or description |
+| `edge_profile_versions_create` | Start a new draft version, from a document or by copying another version |
+| `edge_profile_versions_update` | Replace a draft's document. A published version only takes edits to names, descriptions and `ui`. |
+| `edge_profiles_archive` | Delete a profile that was never published, or archive one that was |
+| `edge_profile_versions_publish` | Publish a draft and approve its commands |
+| `edge_profile_versions_deprecate` | Mark a published version as deprecated |
+| `edge_endpoints_profile_draft` | Make a draft profile from what an endpoint announced (Save as profile) |
+| `edge_endpoints_expected_profile_set` | Pin an endpoint to a profile number and minimum version, or clear the pin |
+
+Platform profiles (numbers 1 to 999) are read-only for a workspace.
 
 ## Generated code
 

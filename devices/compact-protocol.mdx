@@ -131,6 +131,8 @@ A device that sleeps between readings does not need to hold a connection open. S
 
 The Console shows the codec and the heartbeat of each endpoint.
 
+`agentruntime connect` defaults to the JSON codec, because a computer has no size problem and readable frames help when you debug. Use `--codec compact` to change it, and `--heartbeat` to set `H`. See [Local MCP servers](/devices/local-mcp-servers#run-it).
+
 ## Compared with the JSON codec
 
 | | JSON | Compact |

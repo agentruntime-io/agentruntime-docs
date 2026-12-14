@@ -168,6 +168,7 @@ A device with a `state_schema` can have a `desired` program that applies the [de
 agentruntime connect --check                  # check the config and print what it will describe
 agentruntime connect                          # use the default config
 agentruntime connect --config ./edge.json -v  # another config, and log every message type
+agentruntime connect --codec compact --heartbeat 60   # binary frames, ping after 60 s of silence
 ```
 
 | Flag | Meaning |
@@ -175,6 +176,12 @@ agentruntime connect --config ./edge.json -v  # another config, and log every me
 | `--config`, `-c` | The config file |
 | `--check` | Check the config and print the capability document, without connecting |
 | `--verbose`, `-v` | Log every message type. Payloads and the secret are never logged. |
+| `--codec` | The frame encoding: `json` (the default, readable text frames) or `compact` (the same messages as small binary frames, far fewer bytes on a metered or slow link). AgentRuntime picks the form from the first message, so nothing changes on its side. |
+| `--heartbeat` | Seconds of silence before `connect` pings AgentRuntime. `0`, the default, lets AgentRuntime decide (120 seconds, 30 to 240 allowed); the value AgentRuntime answers is the one used. Allowed values are `0` and `1` to `3600`. |
+
+`connect` reconnects when it has received nothing for the heartbeat interval plus 30 seconds. AgentRuntime does not ping. See [Compact protocol and heartbeat](/devices/compact-protocol#heartbeat).
+
+With `--codec compact`, command ids in the log look different (a short hex key instead of `cmd_…`). Do not switch codecs while the state folder still holds a journal you need to match against AgentRuntime's records.
 
 When it connects, it prints what AgentRuntime accepted. New or changed commands wait for a workspace admin's approval on the **Devices** page and are refused until then; a local MCP server that is not accepted is not reachable. Leave it running: the machine's servers and commands are reachable only while it runs.
 
