@@ -1,18 +1,18 @@
 ---
 title: Write firmware with the Arduino library
 sidebarTitle: Arduino library
-description: Use the AgentRuntimeEdge library on an ESP32 or a Raspberry Pi Pico W to declare commands, events and state, and keep the device connected.
+description: Use the AgentRuntimeEdge library on an ESP32, a Raspberry Pi Pico W or an ESP8266 to declare commands, events and state, and keep the device connected.
 ---
 
-`AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards and the Raspberry Pi Pico W and Pico 2 W. You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
+`AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards, the Raspberry Pi Pico W and Pico 2 W, and ESP8266 boards (NodeMCU, Wemos D1 mini). You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use **version 0.2.0** or later (**0.4.0** for the [Lite build](#lite-build) and [device profiles](/devices/device-profiles)): it speaks protocol 2, the only version AgentRuntime accepts, and adds [command delivery policies](/devices/reliability) and [reliable events](/devices/events). Boards with 0.1.x must be flashed again. The library is compiled for the Arduino-ESP32 core 4.0.0. Version 0.1.x ran against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU); no version has been run on physical hardware yet.
+  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use **version 0.2.0** or later (**0.4.0** for the [Lite build](#lite-build) and [device profiles](/devices/device-profiles)): it speaks protocol 2, the only version AgentRuntime accepts, and adds [command delivery policies](/devices/reliability) and [reliable events](/devices/events). Boards with 0.1.x must be flashed again. ESP8266 boards need **version 0.3.0** or later. The library is compiled for the Arduino-ESP32 core 4.0.0. Version 0.1.x ran against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU); no version has been run on physical hardware yet.
 </Note>
 
 **What you need:**
 
-- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is compiled for core 4.0.0; other core versions are untested. For a Raspberry Pi Pico W or Pico 2 W, see [Raspberry Pi Pico W and Pico 2 W](#raspberry-pi-pico-w-and-pico-2-w). For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
+- An ESP32 board (classic ESP32) with the Arduino-ESP32 core. The library is compiled for core 4.0.0; other core versions are untested. For a Raspberry Pi Pico W or Pico 2 W, see [Raspberry Pi Pico W and Pico 2 W](#raspberry-pi-pico-w-and-pico-2-w). For an ESP8266, see [ESP8266 (NodeMCU, Wemos D1 mini)](#esp8266-nodemcu-wemos-d1-mini). For other boards, see [Device compatibility and porting](/devices/compatibility-and-porting).
 - An endpoint secret from the Console. See [Connect a device](/devices/connect-a-device).
 - Wi-Fi with internet access on port 443. No inbound port is needed.
 
@@ -24,13 +24,13 @@ The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by M
 arduino-cli lib install ArduinoJson WebSockets
 ```
 
-Then install `AgentRuntimeEdge` itself, version 0.2.0 or later. In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
+Then install `AgentRuntimeEdge` itself, version 0.3.0 or later (0.2.0 also works on ESP32 and the Pico boards). In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
 
 ```bash
-arduino-cli lib install AgentRuntimeEdge@0.2.0
+arduino-cli lib install AgentRuntimeEdge@0.3.0
 ```
 
-To install from the GitHub release instead, download `AgentRuntimeEdge-0.2.0.zip` from the [v0.2.0 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.2.0) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
+To install from the GitHub release instead, download `AgentRuntimeEdge-0.3.0.zip` from the [v0.3.0 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.3.0) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
 
 New to the library? [Get started with an ESP32](/devices/esp32-quickstart) walks through a first board step by step.
 
@@ -115,6 +115,23 @@ Your sketch is the same as on an ESP32. What differs:
 | Provisioning with `beginProvisioned(key)` | Yes, stored in NVS | Not yet. Use `EdgeClient::beginProvisioned()` with your own key store and HTTPS client. |
 
 Call `edge.loop()` from one core only. `edge.transport().setNtpServers(a, b)` and `setNtpTimeoutMs(ms)` change the NTP servers and wait; `edge.transport().clockSource()` says where the clock came from (`ntp`, `build_time` or `already_set`).
+
+## ESP8266 (NodeMCU, Wemos D1 mini)
+
+From version 0.3.0 the library also runs on ESP8266 boards (ESP-12E/F modules such as the NodeMCU and the Wemos D1 mini), with the `EdgeEsp8266Transport` adapter. It is compiled for the ESP8266 Arduino core 3.1.2 and has not yet been run on a board.
+
+1. Install the ESP8266 core: add `https://arduino.esp8266.com/stable/package_esp8266com_index.json` to the board manager URLs and install **esp8266** 3.1.2. With `arduino-cli`: `arduino-cli core install esp8266:esp8266@3.1.2`.
+2. Choose **NodeMCU 1.0 (ESP-12E Module)** (also right for the LoLin NodeMCU V3) or **LOLIN(WEMOS) D1 R2 & mini**, and keep the default Flash Size (4 MB with a 2 MB file system: the example keeps its journal and saved events there). NodeMCU boards with a CH340 USB chip need its driver on Windows and older macOS.
+3. Start from the library's `ESP8266RelayButton` example.
+
+The ESP8266 has about 80 KB of RAM. A sketch gets about 40 KB of heap after Wi-Fi, and the TLS connection to AgentRuntime takes about half of that, so keep commands, events and schemas small. What differs from an ESP32:
+
+| | ESP32 | ESP8266 |
+|---|---|---|
+| Largest message the board sends | 64 KB | 8 KB, to save RAM. A capability document that does not fit stops at the first `edge.loop()` with `InvalidCapabilities`. |
+| Clock | Not needed | TLS checks certificate dates. Before the first connection the adapter sets the clock with NTP, waiting up to 10 seconds without blocking `loop()`; with no answer it uses the firmware's build time. |
+| Journal and saved events | NVS by default | Only with `edge.useFileStore(LittleFS, "/edge")`: 8 journal slots and 16 saved events. The RAM outbox keeps 16 events (4 KB). |
+| MQTT, over-the-air updates, `beginProvisioned()` | Yes | Not on ESP8266 |
 
 ## Declare a device
 
