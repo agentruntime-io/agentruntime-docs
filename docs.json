@@ -202,6 +202,8 @@
           "devices/provisioning",
           "devices/firmware-updates",
           "devices/hardening",
+          "devices/device-profiles",
+          "devices/compact-protocol",
           "devices/compatibility-and-porting"
         ]
       },
