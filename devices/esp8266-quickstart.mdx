@@ -1,0 +1,245 @@
+---
+title: Get started with an ESP8266
+sidebarTitle: ESP8266 quick start
+description: Connect a NodeMCU or Wemos D1 mini, press its button to start a workflow, and let the workflow switch the board's light on. No wiring needed.
+---
+
+This page connects an ESP8266 board, such as a NodeMCU, to AgentRuntime in both directions. You press a button on the board, a workflow starts, and the workflow turns on the board's light to show that it ran. The sketch uses the button and LED that are already on a NodeMCU, so you need no wiring.
+
+```text
+button on the board ──► AgentRuntime ──► your workflow ──► set_led ──► light on the board
+```
+
+The board keeps one secure connection open, so a command reaches it as soon as a workflow sends it. The board does not poll.
+
+<Note>
+  This guide uses the Arduino library **AgentRuntimeEdge 0.4.0** and its [Lite build](/devices/arduino-library#lite-build), which is made for small boards. The sketch below is compiled for the NodeMCU with the ESP8266 core 3.1.2. The library has not yet been run on a physical ESP8266.
+</Note>
+
+## What you need
+
+| | Notes |
+|--|-------|
+| A workspace where you are an owner or admin (`tenant_admin`) | Only they can add endpoints and approve commands. [Open the Console](https://console.agentruntime.io). |
+| An ESP8266 board | A NodeMCU (including the LoLin NodeMCU V3) or a Wemos D1 mini. The metal module on the board says ESP-12E, ESP-12F or ESP8266. If it says ESP32, follow [Get started with an ESP32](/devices/esp32-quickstart) instead. |
+| A USB cable that carries data | Some cables only charge. |
+| The USB driver for your board | Many NodeMCU boards use a CH340 chip, which needs a driver on Windows and older macOS. |
+| 2.4 GHz Wi-Fi with internet access | The ESP8266 has no 5 GHz radio. The board only connects out, to `router.agentruntime.io` on port 443. It also needs to reach a time server (NTP) to check the server's certificate. |
+| Arduino IDE 2 or `arduino-cli` | With the **esp8266** board package, version 3.1.2. |
+
+## 1. Install the tools
+
+In the Arduino IDE:
+
+1. Open **File > Preferences** and add this address to **Additional boards manager URLs**: `https://arduino.esp8266.com/stable/package_esp8266com_index.json`
+2. Open **Boards Manager** and install **esp8266** 3.1.2.
+3. Open **Library Manager** and install **AgentRuntimeEdge** 0.4.0, with its dependencies.
+4. Under **Tools > Board**, choose **NodeMCU 1.0 (ESP-12E Module)**. It is also right for the LoLin NodeMCU V3. For a Wemos D1 mini, choose **LOLIN(WEMOS) D1 R2 & mini**.
+
+With `arduino-cli`:
+
+```bash
+arduino-cli config init
+arduino-cli config add board_manager.additional_urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+arduino-cli core update-index
+arduino-cli core install esp8266:esp8266@3.1.2
+arduino-cli lib update-index
+arduino-cli lib install AgentRuntimeEdge@0.4.0
+```
+
+If you already have an `arduino-cli` configuration file, skip `config init`.
+
+## 2. Add an endpoint
+
+1. In the Console, open **Devices** and click **Add endpoint**.
+2. Enter a name, keep the kind **Device**, and click **Add endpoint**.
+3. Copy the secret (`are_ep_…`). It is shown only once.
+4. Click **Done, I saved the secret**.
+
+<Warning>
+  The secret works like a password. Paste it into your sketch yourself, never into a chat with an assistant, and keep it out of Git. Use one endpoint for each board.
+</Warning>
+
+## 3. Write the sketch
+
+Create a folder `button_light` with these two files. Add `secrets.h` to `.gitignore`.
+
+`secrets.h`:
+
+```cpp
+#pragma once
+#define WIFI_SSID "your-2.4-ghz-network"
+#define WIFI_PASS "your-wifi-password"
+#define EDGE_KEY  "are_ep_..."   // from Add endpoint, shown once
+```
+
+`button_light.ino`:
+
+```cpp
+#include <ESP8266WiFi.h>
+#include <AgentRuntimeEdgeLite.h>
+#include "secrets.h"
+
+const int LED = D4;      // the blue on-board LED; it is on when the pin is LOW
+const int BUTTON = D3;   // the FLASH button
+
+AgentRuntimeEdgeLite edge;
+EdgeLiteResource* board;
+bool led = false;
+bool ledChanged = true;  // report the state once at start
+int presses = 0;
+
+void setLed(bool on) {
+  led = on;
+  digitalWrite(LED, on ? LOW : HIGH);
+  ledChanged = true;
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED, OUTPUT);
+  pinMode(BUTTON, INPUT_PULLUP);
+  setLed(false);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  while (WiFi.status() != WL_CONNECTED) delay(100);
+  Serial.println("\nwifi: connected");
+
+  edge.onStatus([](EdgeLiteStatus s, uint8_t code) {
+    static const char* const names[] = {"connecting", "connected", "ready", "disconnected", "unauthorized",
+                                        "unavailable", "revoked", "invalid_capabilities", "profile_refused", "asleep"};
+    Serial.printf("edge: %s (code %u), free memory %u\n", names[(unsigned)s], code, ESP.getFreeHeap());
+  });
+
+  board = &edge.device("board1", "Desk NodeMCU");
+  board->command("set_led",
+      R"({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"],"additionalProperties":false})",
+      "undoable", [](const EdgeArgs& args, EdgeResult& result) {
+        setLed(args.getBool("on"));          // set the value, never toggle
+        result.set("led", led);
+        return true;
+      });
+  board->event("button_pressed", R"({"type":"object","properties":{"count":{"type":"integer"}}})");
+  board->state(R"({"type":"object","properties":{"led":{"type":"boolean"}}})");
+
+  edge.setFirmwareVersion("button-light-1.0");
+  edge.begin(EDGE_KEY);
+}
+
+void loop() {
+  edge.loop();   // connects, reconnects, runs commands, sends events: call it on every pass
+
+  static int last = HIGH;
+  static uint32_t changedAt = 0;
+  int now = digitalRead(BUTTON);
+  if (now != last && millis() - changedAt > 30) {   // ignore contact bounce
+    changedAt = millis();
+    last = now;
+    if (now == LOW) {
+      setLed(false);                                // off until the workflow answers
+      EdgeFields<24> p;
+      p.set("count", ++presses);
+      board->emit("button_pressed", p);
+    }
+  }
+
+  if (ledChanged) {
+    EdgeFields<24> s;
+    s.set("led", led);
+    board->report(s);
+    ledChanged = false;
+  }
+}
+```
+
+Compile and upload. `arduino-cli board list` shows the port.
+
+```bash
+arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 button_light
+arduino-cli upload  --fqbn esp8266:esp8266:nodemcuv2 -p <port> button_light
+arduino-cli monitor -p <port> -c baudrate=115200
+```
+
+For a Wemos D1 mini use `--fqbn esp8266:esp8266:d1_mini`. It has no FLASH button: connect a push button between **D3** and **GND**.
+
+**What you should see:** the serial monitor prints `wifi: connected`, then `edge: connecting`, `edge: connected` and `edge: ready`. In the Console the endpoint shows **Online**, with the device **Desk NodeMCU**, the command `set_led` and the event `button_pressed`.
+
+<Tip>
+  Don't hold the FLASH button while the board starts or resets. The ESP8266 then waits for new firmware and your sketch does not run.
+</Tip>
+
+## 4. Build the workflow
+
+The workflow starts from the button and ends by switching the light on.
+
+1. Create a workflow and add a device trigger: in Workflow Studio, **Setup**, **Triggers**, **In an app you connected**, then **Devices**, the event `device_event`, and filter on your device and `button_pressed`.
+2. Add the steps you want, such as sending an email. The press count is `{{input.payload.count}}`.
+3. As the last step, add an `mcp` step on the **Devices** instance with the tool `device_command`:
+
+```json
+{
+  "id": "light-on",
+  "type": "mcp",
+  "name": "Turn the light on",
+  "instance_id": "YOUR_DEVICES_INSTANCE_ID",
+  "tool_name": "device_command",
+  "tool_args": {
+    "device_id": "res_…",
+    "command": "set_led",
+    "args": { "on": true },
+    "idempotency_key": "light-on-{{input.run_id}}"
+  },
+  "timeout_s": 30
+}
+```
+
+Find the `device_id` with the tool `devices_list`. Now press the button: the light goes off, the workflow runs, and its last step turns the light on. If an earlier step fails, the light stays off.
+
+<Note>
+  The light tells you that the **workflow ran**. The library also gets a confirmation from AgentRuntime that the **event arrived**, and sends the event again until it does. It handles that for you.
+</Note>
+
+More in [Use a device in a workflow](/devices/use-devices-in-workflows).
+
+## Memory on an ESP8266
+
+The ESP8266 has about 80 KB of RAM, and the secure connection needs a good part of it. The sketch above uses 36.7 KB of RAM and 383 KB of flash before it connects.
+
+- **Use the Lite build.** The full build (`AgentRuntimeEdge.h`) also runs, but it is about 94 KB larger in flash and allocates memory while it runs.
+- **Keep messages small.** With the default settings, Lite accepts messages of up to 1,024 bytes on an ESP8266.
+- **Watch the free memory** that the sketch prints with every status line, especially after `ready`.
+- **Use the full build when you need a journal or saved events.** Lite keeps events in RAM, so a restart loses events that were not sent yet. The library's `ESP8266RelayButton` example uses the full build and keeps them in flash. See [Reliability](/devices/reliability).
+
+Over-the-air updates, MQTT and provisioning keys are not available on an ESP8266.
+
+## Use other pins
+
+| Use | Good pins | Avoid |
+|-----|-----------|-------|
+| Relay or other output | D1, D2, D5, D6, D7 | D3, D4 and D8 decide how the board starts. A relay on them can click, or stop the board from starting. |
+| Button to GND, with `INPUT_PULLUP` | D1, D2, D5, D6, D7 | D0 has no pull-up. D8 is pulled down. |
+
+The library's `LiteRelayButton` and `LiteDynamicRelay` examples use a relay on **D1** and a button on **D2**. Open them in the Arduino IDE under **File > Examples > AgentRuntimeEdge**.
+
+## When it does not work
+
+| What you see | Cause and fix |
+|--------------|---------------|
+| No port in the Arduino IDE | Use a data cable, and install the CH340 or CP210x driver |
+| Upload fails | Close the serial monitor. Hold **FLASH** while the upload starts. |
+| Nothing after a reset except unreadable characters | The ESP8266 prints its start message at another speed. Set the monitor to 115200 and wait for `wifi: connected`. |
+| `wifi: connected` never appears | Check the name and password, and that the network has 2.4 GHz |
+| `edge: connecting`, then `disconnected`, over and over | The board could not make the secure connection. Check that the network lets it reach port 443 and a time server (NTP). |
+| `edge: unauthorized` | The secret is wrong, was rotated, or the endpoint was revoked. Rotate it in the Console and flash the new one. |
+| `edge: invalid_capabilities` | A name or schema breaks the rules. Names match `^[a-z][a-z0-9_]{0,62}$`. |
+| The board goes offline and online about every 90 seconds | It runs a library older than 0.4.0. Update the library and flash again. |
+| `device_command` answers `denied` with `unknown_command` | You changed the command after the first connection. Approve it on the endpoint page under **Waiting for approval**. |
+
+## Next steps
+
+- [Lite build reference](/devices/arduino-library#lite-build)
+- [Device profiles](/devices/device-profiles): describe many identical boards once
+- [Use a device in a workflow](/devices/use-devices-in-workflows)
+- [Device compatibility and porting](/devices/compatibility-and-porting)
+- [The library on GitHub](https://github.com/agentruntime-io/edge-arduino), with its examples

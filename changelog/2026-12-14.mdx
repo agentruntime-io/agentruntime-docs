@@ -11,6 +11,7 @@ added:
   - "**Compact protocol** — a binary form of protocol 2 for small boards. The first message a device sends chooses it. Commands, events, state and reliability work as before **GA** · Devices"
   - "**Arduino Lite build** — `#include <AgentRuntimeEdgeLite.h>` (edge-arduino 0.4.0) speaks the compact protocol without ArduinoJson **GA** · Devices"
   - "**Codec and heartbeat on the endpoint** — the endpoint page shows the profile, the codec and the heartbeat interval **GA** · Devices"
+  - "**ESP8266 boards** — the Arduino library runs on the NodeMCU and Wemos D1 mini from edge-arduino 0.3.0. Use 0.4.0 with the Lite build. Compiled, not yet run on a physical board **GA** · Devices"
 changed:
   - "**The device sends the heartbeat** — a device sends `ping` after 120 seconds without a message (it may ask for 30 to 240) and AgentRuntime answers `pong`. AgentRuntime no longer pings every 30 seconds. A device that sends nothing for twice the interval plus 30 seconds is marked Offline. **GA** · Devices"
   - "**A command is not sent to changed firmware** — if a device's firmware changed what a command means after the call was made, the command ends `failed` with `incompatible_profile` and nothing runs **GA** · Devices"
@@ -21,3 +22,4 @@ changed:
 - [Device profiles](/devices/device-profiles)
 - [Compact protocol and heartbeat](/devices/compact-protocol)
 - [Arduino library: Lite build](/devices/arduino-library#lite-build)
+- [Get started with an ESP8266](/devices/esp8266-quickstart)
