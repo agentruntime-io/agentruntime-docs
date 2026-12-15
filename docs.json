@@ -187,6 +187,7 @@
         "pages": [
           "devices/overview",
           "devices/esp32-quickstart",
+          "devices/esp8266-quickstart",
           "devices/connect-a-device",
           "devices/arduino-library",
           "devices/micropython",
