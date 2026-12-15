@@ -1,0 +1,153 @@
+---
+title: Compact protocol and heartbeat
+sidebarTitle: Compact protocol
+description: The binary codec for small boards, how the codec is chosen, and the device-driven heartbeat. For people porting the device protocol to a new board or language.
+---
+
+The device protocol has two codecs. The **JSON codec** is the one described in [Device compatibility and porting](/devices/compatibility-and-porting#the-protocol). The **compact codec** carries the same messages as binary frames. It is much smaller on the wire, needs no JSON library on the board, and is what the Arduino [Lite build](/devices/arduino-library#lite-build) speaks.
+
+The meaning of every message is the same in both codecs. Commands, acknowledgements, events, state, rechecks, the journal and the reliability rules do not change. Backends, workflows and agents always see JSON. If you port the protocol, read the porting page first and use this page for what differs.
+
+<Note>
+  Everything here is protocol 2. The compact codec is used from edge-arduino 0.4.0 (Lite build). edge-micropython 0.3.0 adds the compact codec and the device-driven heartbeat. The platform accepts both codecs on the same endpoint address, one codec per connection.
+</Note>
+
+## How the codec is chosen
+
+The first message the device sends decides, so no setting is needed on either side:
+
+- A WebSocket text message that starts with `{` is JSON.
+- A binary message whose first byte is `0x01` (the compact `hello`) is compact.
+- Anything else is refused with `invalid_frame` and the connection is closed.
+
+After that, every message must use the same codec. A text message on a compact connection, or the reverse, closes the connection. A second `hello` on the same connection must use the same codec. The platform sends nothing before the `hello`, not even a ping, so the device never has to guess.
+
+A device may also offer the WebSocket subprotocol `agentruntime-edge.c1` (compact) or `agentruntime-edge.j2` (JSON). AgentRuntime echoes it, but it is not required.
+
+The endpoint page and the endpoint API show which codec the device used on its last connection.
+
+## Frames
+
+```text
+frame  = op:u8  len:u16  body          all integers big-endian
+         op:u8  0xFFFF  len:u32  body  extended length, MCP frames only
+```
+
+- `op` is the opcode. `len` is the length of `body` in bytes.
+- On a WebSocket, one frame is one binary message, and `len` must equal the message length minus the header. A mismatch is `invalid_frame`.
+- The extended length is allowed only for `mcp_request` and `mcp_response` (local MCP servers). Any other frame that uses it is refused.
+- There is no version in each frame. The `hello` fixes the codec version (1) for the connection.
+- Each side states the largest body it accepts. The device sends it in `hello` as `max_rx`. AgentRuntime never sends a frame larger than that: it splits the `welcome`, `recheck` and `journal_ack` lists, and it refuses a command or desired state that would not fit with `payload_too_large`. Typical values are 1,024 bytes on an ESP8266, 4,096 on a Pico W and 8,192 on an ESP32. A frame over the limit that still arrives is refused with `frame_too_large`, and the connection stays open.
+
+### Opcodes
+
+| Op | Frame | Direction | Same as JSON |
+|----|-------|-----------|--------------|
+| `0x01` | hello | device to platform | `hello` |
+| `0x02` | welcome | platform to device | `welcome` |
+| `0x03` | ping | both | `ping` |
+| `0x04` | pong | both | `pong` |
+| `0x05` | close | platform to device | `close` |
+| `0x06` | error | both | `error` |
+| `0x07` | sleep | device to platform | `sleep` |
+| `0x08` | health | device to platform | `health` |
+| `0x10` | command | platform to device | `command` |
+| `0x11` | ack | device to platform | `ack` |
+| `0x12` | stage | device to platform | `stage` |
+| `0x13` | outcome | device to platform | `outcome` |
+| `0x14` | recheck | platform to device | `recheck` |
+| `0x15` | journal_ack | platform to device | `journal_ack` |
+| `0x20` | event | device to platform | `event` |
+| `0x21` | event_ack | platform to device | `event_ack` |
+| `0x22` | events_dropped | device to platform | `events_dropped` |
+| `0x23` | state | device to platform | `state` |
+| `0x24` | desired | platform to device | `desired` |
+| `0x30`, `0x31` | rekey, rekey_ack | platform to device, device to platform | `rekey`, `rekey_ack` |
+| `0x38`, `0x39`, `0x3A` | ota, ota_cancel, ota_status | both | `ota`, `ota_cancel`, `ota_status` |
+| `0x40`, `0x41` | mcp_request, mcp_response | both | `mcp_request`, `mcp_response` |
+
+`ping` and `pong` have an empty body. The frames that are rare and carry structured data (rekey, OTA, MCP) have one CBOR map as the body, with the same field names as the JSON message, without `v` and `type`. Byte strings stay bytes. An opcode you do not know is answered with `error` `unknown_type` and ignored, and the connection stays open. Opcodes `0xF0` to `0xFE` are reserved and refused.
+
+Errors use a numeric code instead of text, with the same names as the JSON codec (`invalid_args`, `expired`, `journal_required` and so on). The codes are fixed and shared by every implementation. A device normally sends no message text.
+
+### Numbered, not named
+
+JSON frames name resources, commands and events. Compact frames use numbers:
+
+- a **resource index** (0 to 31), a **command id** and an **event id** (1 to 255), as numbered in the device's [profile](/devices/device-profiles), or, for a device without a profile, in the order of its declarations;
+- a **field number** (1 to 255) for every argument, result, event field and state field.
+
+A command is identified by its `seq` (the attempt number, which only goes up) in every frame about it. The `command` frame also carries an 8-byte key the device uses where JSON uses the command id: for its answer window, its journal and its recheck matching. A device therefore behaves exactly as with JSON, including recognising a command that is sent again.
+
+## Values
+
+Values (arguments, results, event payloads, state) are encoded as CBOR (RFC 8949), a small binary form of JSON. Accept only this subset:
+
+- definite lengths only, no tags, nesting at most 16 deep;
+- the simple values `true`, `false` and `null`;
+- map keys that are all unsigned integers (typed fields) or all text strings (dynamic devices), never mixed;
+- duplicate keys are refused with `invalid_frame`.
+
+In profile mode, a value is described by its field type, so numbers are cheap and names never travel:
+
+| Field type | On the wire | In JSON |
+|------------|-------------|---------|
+| `bool` | `true` or `false` | boolean |
+| `int`, `uint`, `int8` to `int64`, `uint8` to `uint64` | integer; a fixed width where the profile fixes it | integer |
+| `float`, `float32`, `float64` | half, single or double float | number |
+| `string` | UTF-8 text | string |
+| `bytes` | byte string | base64 string |
+| `enum` | the index into the profile's value list | one of the names |
+| `array`, `object` | array, or a map with field numbers as keys | array, object |
+| `any` | any CBOR value, text keys | any JSON value |
+
+A device without a profile (dynamic mode) sends CBOR maps with text keys that match the names in its capability document. AgentRuntime converts values between CBOR and JSON for you, then checks them against the same schemas as with the JSON codec. A required field that is missing, a wrong type or a value out of range is refused with `invalid_args`, `invalid_payload` or `invalid_state`, exactly as before.
+
+## Hello and welcome
+
+The compact `hello` has a fixed part, then optional parts:
+
+- the codec version (1), flags (profile or capability document, journal, persistent outbox, key store, OTA, clock set), the requested heartbeat in seconds, `max_rx`, the boot counter and the stored generation;
+- exactly one of: the **profile reference** (number, version, 8-byte wire hash), or the capability document as JSON text for a dynamic device. Neither or both is `invalid_hello`;
+- a CBOR map with the firmware version, the library name and version, outbox and journal sizes, the storage health, and the hardware id.
+
+The `welcome` carries the epoch, the generation, the applied heartbeat, the number of queued commands, the event limits, and per resource which commands are accepted, pending approval or unavailable (`journal_required` or `incompatible_profile`), then the commands to recheck and the journal acknowledgements. Desired states follow as separate `desired` frames.
+
+The `hello` and `welcome` of a one-resource relay are about 94 and 29 bytes in compact, against 733 and 272 in JSON, before WebSocket and TCP overhead.
+
+## Heartbeat
+
+The device keeps the connection alive, not AgentRuntime. This holds for both codecs and for the WebSocket transport.
+
+- The device sends `ping` when it has received no message for **`H` seconds**.
+- AgentRuntime answers `pong` at once. AgentRuntime sends no pings of its own.
+- Any message from the other side counts as a sign of life. A busy link needs no pings.
+- The device treats the connection as dead when it has received nothing for `H` + 30 seconds, and reconnects with the usual backoff.
+- AgentRuntime drops a device that has sent nothing for `2H` + 30 seconds and marks it **Offline**. The [offline reason](/devices/use-devices-in-workflows#offline-reasons) is `heartbeat_timeout`.
+
+`H` comes from `welcome.heartbeat_s`. The default is **120 seconds**. A device may ask for another value in `hello.heartbeat_s` (0 means the default). AgentRuntime clamps the request to between 30 and 240 seconds and answers with the value it applies. A shorter interval notices a dead link sooner and uses more data; a longer one uses less. Over [MQTT](/devices/mqtt) the broker connection has its own keepalive and no `ping` frames are sent.
+
+A device that sleeps between readings does not need to hold a connection open. See [Sleepy devices](/devices/mqtt#sleepy-devices).
+
+The Console shows the codec and the heartbeat of each endpoint.
+
+`agentruntime connect` defaults to the JSON codec, because a computer has no size problem and readable frames help when you debug. Use `--codec compact` to change it, and `--heartbeat` to set `H`. See [Local MCP servers](/devices/local-mcp-servers#run-it).
+
+## Compared with the JSON codec
+
+| | JSON | Compact |
+|--|------|---------|
+| Needs a JSON library on the board | Yes | No |
+| Names on the wire | Yes | Numbers, or text keys in dynamic mode |
+| Message type | `"v":2` and `type` | One opcode byte |
+| Idle traffic with the default heartbeat | A ping and pong every 120 s | A ping and pong every 120 s |
+| Reliability, dedupe, journal, events, epochs | Same | Same |
+
+An idle ping and pong is 3 bytes each in compact, and about 34 bytes each in JSON, before WebSocket and TCP overhead.
+
+## Related
+
+- [Device profiles](/devices/device-profiles)
+- [Device compatibility and porting](/devices/compatibility-and-porting)
+- [Command delivery and reliability](/devices/reliability)
+- [Arduino library: Lite build](/devices/arduino-library#lite-build)

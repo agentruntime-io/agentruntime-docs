@@ -1,0 +1,133 @@
+---
+title: Device profiles
+sidebarTitle: Device profiles
+description: Describe a kind of device once, with numbered commands, events and typed fields, and let every board of that kind send only a short reference. Create profiles in the Console, generate firmware code, and pin an expected profile on an endpoint.
+---
+
+A **profile** is a named, versioned description of what one kind of device does. Every board flashed with the same firmware shares one profile version. Instead of sending its full capability document each time it connects, the board sends the profile's number, its version and an 8-byte hash. AgentRuntime already has the rest.
+
+Profiles are optional. The alternative is [dynamic mode](#dynamic-mode-without-a-profile), where the device describes itself in code, as before. Profiles work with both the JSON and the [compact](/devices/compact-protocol) codec, and they are what makes the compact codec small.
+
+## What a profile contains
+
+A profile has a **slug** for people and tools (for example `acme.relay_button`) and a **number** that AgentRuntime assigns when you create it. The number is what devices send. Each version of the profile holds:
+
+- **Resources**, each with an index (0 to 31), a key and a name. A resource is one thing the device exposes, such as a relay or a sensor.
+- **Commands** on a resource, each with an id (1 to 255), a name, its class and delivery settings (the same ones as in [Command delivery and reliability](/devices/reliability)), and typed **arguments** and **results**.
+- **Events** on a resource, each with an id, a name, its durability settings and typed **fields**. See [Reliable events and history](/devices/events).
+- **State** for a resource: typed fields, and whether history is kept.
+- A **description** and a free **ui** hint (control kind, unit, label) on each element. These are only for the Console and for agents. Devices never see them.
+
+Every field has a number (1 to 255), a name, a type and optional limits. Types are `bool`, integers (`int`, `uint`, and the sized `int8` to `int64`, `uint8` to `uint64`), `float`, `string`, `bytes`, `enum`, `array`, `object` and `any`. Limits are `min`, `max`, `max_len`, `max_items` and the enum `values`.
+
+You do not write JSON Schema. AgentRuntime generates the input schema of each command, the payload schema of each event and the state schema from the typed fields, so workflows, agents, triggers and the Console work as they do with any other device.
+
+## Versions
+
+A version starts as a **draft**. You can edit a draft freely. **Publish** freezes everything that devices see on the wire. After publishing you can still edit descriptions and `ui` hints.
+
+You can **deprecate** a version that new devices should not use. It keeps working and is marked in the Console.
+
+Numbers keep their meaning across all versions of a profile:
+
+- a resource index keeps its key;
+- a command or event id keeps its name;
+- a field number keeps its name and type.
+
+AgentRuntime refuses a version that breaks this, with `profile_number_reused`. You can always add things. Removing something retires its number, and the number is never reused. To change a field's type, add a new field.
+
+## The wire hash
+
+When a version is published, AgentRuntime computes a hash over everything a device relies on: the numbers, names, types, limits and delivery settings, but not descriptions or `ui` hints. The device sends the first 8 bytes. If a board's firmware was built from something else, such as a draft or an edited header, the hash does not match and the connection is refused with `profile_mismatch`.
+
+## Who can create profiles
+
+Members of a workspace with the `edge:write` permission create profiles, edit drafts, publish and deprecate. Publishing needs this permission because it also approves the version's commands, as approving capabilities does. Members with `edge:read` can see profiles.
+
+A profile belongs to one workspace. **Platform profiles** are published by AgentRuntime for the library examples and any workspace can use them. For example, `platform.relay_button` (number 1) is the relay and button of the Arduino Lite example. A device can use a profile from its own workspace or a platform profile, and nothing else. Sharing profiles between workspaces is not supported.
+
+## Create a profile in the Console
+
+1. Open **Devices**, then **Profiles**, and select **New profile**.
+2. Enter a slug and a name, then add resources, commands, events and state fields. The page shows the generated JSON Schema as you type.
+3. Select **Publish** on the version.
+
+### Save as profile from a described device
+
+If you start with a device that describes itself in code, you can turn that description into a profile:
+
+1. Connect the device in dynamic mode (see below).
+2. Open the endpoint page and select **Save as profile**.
+3. AgentRuntime creates a draft from the announced capability document, numbering resources, commands and events in the order the device declared them. Types are taken from the JSON Schemas where they map cleanly, and `any` is used otherwise.
+4. Review the draft, publish it, and download the generated code.
+
+The same steps are available through the API. The routes are under `/v1/edge/profiles`: list and create profiles, read and edit versions, `POST /v1/edge/profiles/{id}/versions/{v}/publish`, `.../deprecate`, and `GET .../code`. `POST /v1/edge/endpoints/{id}/profile-draft` is Save as profile.
+
+### Platform MCP tools
+
+An assistant connected to the [Platform MCP](/api/platform-mcp) can manage profiles with these tools. Reading needs `edge:read`. Everything else needs `edge:write`, and publish, deprecate, archive and pinning an expected profile are also in the risk subgroup and should only be done when the user asks.
+
+| Tool | What it does |
+|------|--------------|
+| `edge_profiles_list` | List the workspace's profiles and the platform's, each with its newest published version |
+| `edge_profiles_get` | One profile, with a summary of each version (status and wire hash) |
+| `edge_profile_versions_get` | One version in full: its document, the generated capability document, the wire hash, and the problems that stop a draft from being published |
+| `edge_profile_code_get` | The generated Arduino header or MicroPython module for a published version |
+| `edge_profiles_create` | Create a profile, with a first draft version if you pass a document |
+| `edge_profiles_update` | Change a profile's name or description |
+| `edge_profile_versions_create` | Start a new draft version, from a document or by copying another version |
+| `edge_profile_versions_update` | Replace a draft's document. A published version only takes edits to names, descriptions and `ui`. |
+| `edge_profiles_archive` | Delete a profile that was never published, or archive one that was |
+| `edge_profile_versions_publish` | Publish a draft and approve its commands |
+| `edge_profile_versions_deprecate` | Mark a published version as deprecated |
+| `edge_endpoints_profile_draft` | Make a draft profile from what an endpoint announced (Save as profile) |
+| `edge_endpoints_expected_profile_set` | Pin an endpoint to a profile number and minimum version, or clear the pin |
+
+Platform profiles (numbers 1 to 999) are read-only for a workspace.
+
+## Generated code
+
+For a published version you can download code that holds the numbers as constants, so the sketch never repeats them by hand:
+
+- **Arduino:** a header, for example `relay_button_profile.h`, with the profile reference and, for each resource, the indexes, command ids, field numbers and enum values. It contains constants only.
+- **MicroPython:** a module, for example `relay_button_profile.py`, with the same constants.
+
+Download it from the profile's page in the Console, or with the command line:
+
+```bash
+agentruntime edge profile code acme.relay_button@3 --lang arduino > relay_button_profile.h
+agentruntime edge profile code acme.relay_button@3 --lang micropython > relay_button_profile.py
+```
+
+Use the header with the Arduino [Lite build](/devices/arduino-library#lite-build). The MicroPython module is for edge-micropython 0.3.0.
+
+## Pin an expected profile on an endpoint
+
+By default an endpoint accepts whatever the device announces. To stop a board from re-flashing itself as a different kind of device, pin an **expected profile** on the endpoint: a profile number and a minimum version. A connection that announces anything else is refused with `profile_not_allowed`. Set it on the endpoint page, or with `PUT /v1/edge/endpoints/{id}/expected-profile`.
+
+The endpoint page and the endpoint API show the profile and version the device announced (or **Dynamic**), the codec, and the heartbeat.
+
+## Refusals
+
+If AgentRuntime cannot accept a device's profile, it sends an `error` with one of these codes and closes the connection. The library reports `InvalidCapabilities` with the code as detail, and retries slowly, because a fleet built against an unpublished version should not reconnect in a tight loop.
+
+| Code | Meaning |
+|------|---------|
+| `unknown_profile` | No profile has that number, or that version does not exist or is still a draft |
+| `profile_mismatch` | The hash does not match the published version. The firmware was built from something else. |
+| `profile_not_allowed` | The profile belongs to another workspace, or the endpoint has a different expected profile pinned |
+
+A published profile does not skip approval. The commands go through the usual [approval](/devices/approvals) rules.
+
+A command can also be refused at send time with `incompatible_profile`. AgentRuntime remembers which version of a command a call or a queued delivery was authorized against, and does not send it to a device whose firmware now means something else by that command. The command ends `failed` with `not_executed: true`, so nothing ran.
+
+## Dynamic mode without a profile
+
+A device can instead send its capability document, as the libraries have always done. No profile is needed. This suits development boards and quick experiments. Resources and commands are numbered by the order in which they are declared, and values travel with text keys, which makes frames larger than in profile mode. When the device is ready to ship, use **Save as profile**, publish, download the code, and rebuild with the profile.
+
+## Related
+
+- [Compact protocol and heartbeat](/devices/compact-protocol)
+- [Write firmware with the Arduino library](/devices/arduino-library)
+- [Command delivery and reliability](/devices/reliability)
+- [Approvals for device commands](/devices/approvals)

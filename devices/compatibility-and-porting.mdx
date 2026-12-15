@@ -62,7 +62,7 @@ Devices with no network of their own (Zigbee, Bluetooth, LoRa, serial) connect t
 | A WebSocket client that can set a request header | The secret goes in `Authorization: Bearer …`, never in the URL | Check this first when you choose a WebSocket library. Many offer only Basic auth. |
 | JSON encode and decode | Every message is JSON | At most 64 KB a message, most under 1 KB, nesting at most 32 levels |
 | Free RAM | TLS and buffers | Roughly 40 KB or more for TLS on small chips. This is an estimate; measure on your board. |
-| A millisecond timer | Pings, timeouts, command expiry | No real-time clock or NTP needed |
+| A millisecond timer | Heartbeat, timeouts, command expiry | No real-time clock or NTP needed |
 | Somewhere to keep the secret | It must survive a restart | Flash, a config file, or compiled in for prototypes |
 | Persistent storage (optional) | The command journal and persistent events | NVS, a file system or a file. Without it, journaled commands are [unavailable](/devices/reliability#commands-that-need-a-journal) and events are kept in RAM only. |
 
@@ -74,7 +74,7 @@ The library has two parts, so most of it is reused on every board:
 
 | Part | What it does | Board-specific? |
 |------|-------------|:---------------:|
-| **Protocol core** | Builds and checks the capability document, says hello, answers pings, runs commands through your handlers with the checks of [protocol 2](#commands), keeps the command journal and the event outbox, sends events and state within the limits, answers rechecks, reconnects with backoff and jitter | No (C++17, ArduinoJson 7) |
+| **Protocol core** | Builds and checks the capability document, says hello, sends pings when the link is quiet, runs commands through your handlers with the checks of [protocol 2](#commands), keeps the command journal and the event outbox, sends events and state within the limits, answers rechecks, reconnects with backoff and jitter | No (C++17, ArduinoJson 7 in the full build; the Lite build has no JSON library) |
 | **Transport adapter** | Opens the TLS WebSocket with the header, sends and receives text messages, reports connect and disconnect, gives the time in milliseconds and random numbers | Yes, one per network stack |
 
 An adapter implements one interface, `EdgeTransport`:
@@ -115,7 +115,7 @@ Implement the protocol exactly: the server does not adapt to clients. When you p
 
 ### The protocol
 
-This is **protocol 2**, used from library version 0.2.0. AgentRuntime accepts only protocol 2: a `hello` with `"v": 1` is answered with the error `unsupported_version`, and the connection is closed.
+This is **protocol 2**, used from library version 0.2.0. AgentRuntime accepts only protocol 2: a `hello` with `"v": 1` is answered with the error `unsupported_version`, and the connection is closed. Small boards can use the [compact binary codec](/devices/compact-protocol) of the same protocol instead of JSON. The messages below are the JSON codec.
 
 **Connect.** Open `wss://router.agentruntime.io/v1/edge/connect` with the header `Authorization: Bearer <secret>`. Never put the secret in the URL. A `401` means the secret is wrong, rotated or revoked; a `503` means AgentRuntime could not check it, or is restarting. Back off and retry on both, never fast. When a `503` carries `Retry-After`, wait that many seconds (at most 60) instead.
 
@@ -124,7 +124,7 @@ This is **protocol 2**, used from library version 0.2.0. AgentRuntime accepts on
 | Step | You send | You receive |
 |------|----------|-------------|
 | After connecting | `{"v":2,"type":"hello","fw":"<firmware version>","capabilities":{…},"device":{…}}` | `{"v":2,"type":"welcome","endpoint_id":"ep_…","epoch":12,"generation":3,"accepted":{…},"pending":{…},"unavailable":{…},"limits":{…},"recheck":[…],"recheck_more":false,"journal_ack":[…],"queued":0}` |
-| Every 30 s | `{"v":2,"type":"pong"}`, echoing the ping's `id` if it has one | `{"v":2,"type":"ping"}` |
+| When nothing has arrived for the heartbeat interval `H` (`welcome.heartbeat_s`, default 120 s) | `{"v":2,"type":"ping"}`, optionally with an `id` | `{"v":2,"type":"pong"}`, echoing the `id` |
 | A command arrives | Journaled commands: `stage` `received`, then `stage` `executing`. Then `{"v":2,"type":"ack","id":"<command id>","status":"done","result":{…}}`, or `"status":"failed"` with `"error":"<code or message>"`. A refusal: `{"v":2,"type":"error","id":"<command id>","code":"expired"}`. | `{"v":2,"type":"command","id":"…","seq":41,"epoch":12,"resource":"relay1","command":"set_relay","args":{…},"ttl_ms":10000,"journal":true,"order":"latest"}` |
 | Something happened | `{"v":2,"type":"event","id":"3.7.18","resource":"relay1","event":"button_pressed","key":"<optional>","payload":{…},"age_ms":120}` | `{"v":2,"type":"event_ack","ids":["3.7.18"],"refused":[]}` |
 | Events were dropped | `{"v":2,"type":"events_dropped","id":"3.7.25","resource":"relay1","event":"temp","ranges":[[19,24]],"count":6,"reason":"overflow"}` | `event_ack`, as for events |
@@ -253,7 +253,8 @@ Never answer `not_executed` unless one of those two rows proves it.
 - Keep every event until it is acknowledged, and follow the outbox rules above.
 - Reconnect after any disconnect with exponential backoff and jitter. After *n* failed connections in a row (*n* = 0 after a `welcome`), wait a random time between cap/2 and cap, where cap = min(60 s, 2^(n+1) s): 1–2 s, 2–4 s, 4–8 s, 8–16 s, 16–32 s, then 30–60 s. Never in a tight loop.
 - After `close` with `server_shutdown`, wait `reconnect_after_ms`, without counting a backoff step and without adding jitter. After `close` with `rotated` or `replaced`, wait at least 30 s. After `close` with `revoked`, stop reconnecting until the secret changes.
-- Drop the connection and reconnect when nothing arrives for 90 s (three missed pings), when the handshake does not finish in 30 s, or when no `welcome` arrives within 30 s of `hello`.
+- Send a `ping` when nothing has arrived for `H` seconds. Drop the connection and reconnect when nothing arrives for `H` + 30 s, when the handshake does not finish in 30 s, or when no `welcome` arrives within 30 s of `hello`. Any message counts as a sign of life. See [Heartbeat](/devices/compact-protocol#heartbeat).
+- Answer a `ping` from AgentRuntime with `pong` if you receive one. The platform itself sends none.
 - Stay under the limits: 64 KB a message, the event and replay rates in `welcome.limits`, 1 plain state update a second per device, JSON nested at most 32 levels.
 - Apply a `desired` state, then report your state. Ignore one for a device you do not have.
 - Send a `health` message at most every 5 minutes, and at once when its `degraded` list changes.
@@ -293,7 +294,7 @@ A client is compatible when it passes all of these against the conformance serve
 
 1. Connects with the secret in the header, and is refused with a bad secret without a fast retry loop.
 2. Sends `hello` with a capability document that passes AgentRuntime's validation.
-3. Answers `ping` within 10 seconds, every time, for an hour.
+3. Sends `ping` after `H` seconds of silence, answers a received `ping` with `pong`, and treats the connection as dead after `H` + 30 s without any message, for an hour.
 4. Runs a command and answers `ack` within its `ttl_ms`; answers a repeated `id` without running it again; refuses an expired command.
 5. Sends an event with a unique key; a resent event with the same key starts no second workflow.
 6. Sends state that passes its `state_schema`.

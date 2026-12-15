@@ -179,7 +179,7 @@ A typical first step passes the device on: `"device_id": "{{input.device_id}}"` 
 | `reason` | When |
 |----------|------|
 | `disconnect` | The connection closed: the device restarted, lost power or network, or its program was stopped or killed. A restart of AgentRuntime also shows as `disconnect`; the device reconnects on its own. |
-| `heartbeat_timeout` | The device sent nothing for 90 seconds, so AgentRuntime dropped the connection |
+| `heartbeat_timeout` | The device sent nothing for twice its [heartbeat interval](/devices/compact-protocol#heartbeat) plus 30 seconds (270 seconds with the default), so AgentRuntime dropped the connection |
 | `revoked` | A workspace admin revoked the endpoint |
 | `rotated` | A workspace admin rotated the endpoint's secret. The device reconnects once it has the new one. |
 | `sleep` | The device said it is going to sleep. The payload also has `wake_at`. See [Sleepy devices](/devices/mqtt#sleepy-devices). |
