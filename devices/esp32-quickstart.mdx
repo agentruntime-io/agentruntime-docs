@@ -7,7 +7,7 @@ description: From an empty ESP32 to a board that workflows and agents can comman
 This page takes you from a bare ESP32 to a board that a workflow can switch and whose button starts a workflow. It brings together what you need from the other devices pages, in order. You can also hand this page to a coding assistant, together with a sentence about your board and what it should do, and let it write the sketch.
 
 <Note>
-  This guide uses the Arduino library **AgentRuntimeEdge 0.3.0** (protocol 2). Earlier versions cannot connect to AgentRuntime any more. So far the library has run against AgentRuntime only on an emulated ESP32 (Wokwi and Espressif QEMU), not on a physical board.
+  This guide uses the Arduino library **AgentRuntimeEdge 0.4.0**. Flash boards that run an older version again: 0.1.x cannot connect any more, and 0.2.0 and 0.3.0 reconnect about every 90 seconds while idle. So far the library has run against AgentRuntime only on an emulated ESP32 (Wokwi and Espressif QEMU), not on a physical board.
 </Note>
 
 ## What you need
@@ -15,7 +15,7 @@ This page takes you from a bare ESP32 to a board that a workflow can switch and 
 | | Notes |
 |--|-------|
 | A workspace where you are an owner or admin (`tenant_admin`) | Only they can add endpoints, approve commands and add grants. [Open the Console](https://console.agentruntime.io). |
-| An ESP32 board | A classic ESP32, such as an ESP32 DevKitC. For a Raspberry Pi Pico W, see [Pico W and Pico 2 W](/devices/arduino-library#raspberry-pi-pico-w-and-pico-2-w). No board yet? See [Try it in a simulator](#try-it-in-a-simulator). |
+| An ESP32 board | A classic ESP32, such as an ESP32 DevKitC. For a Raspberry Pi Pico W, see [Pico W and Pico 2 W](/devices/arduino-library#raspberry-pi-pico-w-and-pico-2-w). For a NodeMCU or another ESP8266, see [Get started with an ESP8266](/devices/esp8266-quickstart). No board yet? See [Try it in a simulator](#try-it-in-a-simulator). |
 | A USB cable that carries data | Some cables only charge. Some boards also need the CP210x or CH340 USB driver on your computer. |
 | 2.4 GHz Wi-Fi with internet access | The ESP32 has no 5 GHz radio. The board only connects out, to `router.agentruntime.io` on port 443. Networks with a login page or WPA2-Enterprise need extra code. |
 | Arduino IDE 2 or `arduino-cli` | With the **esp32** board package by Espressif. The library is compiled for core 4.0.0; other versions are untested. |
@@ -25,14 +25,14 @@ Optional: connect your AI assistant to the [Platform MCP](/api/platform-mcp) (`h
 
 ## 1. Install the tools
 
-In the Arduino IDE, open **Boards Manager**, install **esp32** by Espressif, then open **Library Manager** and install **AgentRuntimeEdge** 0.3.0. It brings ArduinoJson and WebSockets with it.
+In the Arduino IDE, open **Boards Manager**, install **esp32** by Espressif, then open **Library Manager** and install **AgentRuntimeEdge** 0.4.0. It brings ArduinoJson and WebSockets with it.
 
 With `arduino-cli`:
 
 ```bash
 arduino-cli core install esp32:esp32
 arduino-cli lib update-index
-arduino-cli lib install AgentRuntimeEdge@0.3.0
+arduino-cli lib install AgentRuntimeEdge@0.4.0
 ```
 
 ## 2. Add an endpoint
@@ -138,12 +138,12 @@ void loop() {
 Compile and upload:
 
 ```bash
-arduino-cli compile --fqbn esp32:esp32:esp32 blink_board
-arduino-cli upload  --fqbn esp32:esp32:esp32 -p <port> blink_board
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs blink_board
+arduino-cli upload  --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs -p <port> blink_board
 arduino-cli monitor -p <port> -c baudrate=115200
 ```
 
-`arduino-cli board list` shows the port.
+`arduino-cli board list` shows the port. In the Arduino IDE, choose **Tools > Partition Scheme > Minimal SPIFFS** first.
 
 **What you should see:** the serial monitor prints `edge: connecting`, `edge: connected` and then `edge: ready`. In the Console the endpoint shows **Online**, with the device **Desk ESP32**, the command `set_led` and the event `button_pressed`.
 
@@ -160,7 +160,7 @@ arduino-cli monitor -p <port> -c baudrate=115200
 - **Names** of devices, commands and events match `^[a-z][a-z0-9_]{0,62}$`.
 - **Keep messages small.** A command larger than 15 KB drops the board's connection. Events are limited to 10 a second (bursts of 50), and state to one report a second for each device.
 - **Check what `emit()` returns.** The board keeps events while it is offline and sends them when it reconnects. Events are kept in RAM unless you declare them `persistent`. See [Reliable events](/devices/events).
-- **Mind the flash space.** The library and a small sketch use close to 90% of the default 1.25 MB app partition. If your sketch does not fit, choose another **Tools > Partition Scheme**:
+- **Mind the flash space.** The library and a small sketch use about 96% of the default 1.25 MB app partition, and about 64% of **Minimal SPIFFS**, which this guide uses. Set it under **Tools > Partition Scheme**:
   - **Minimal SPIFFS** (1.9 MB for the app, two app slots): `--fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs`
   - **Huge APP** (3 MB for the app, one slot): `--fqbn esp32:esp32:esp32:PartitionScheme=huge_app`
 - **Many boards** can share one firmware image with a provisioning key and `edge.beginProvisioned(...)`. See [Provisioning](/devices/provisioning).
@@ -228,6 +228,7 @@ The library's `RelayButton` example includes a Wokwi project.
 | `edge: unavailable` | AgentRuntime could not check the secret just now. The board tries again on its own. |
 | `edge: invalid_capabilities` | A name or schema breaks the rules; `edge.lastError()` says which. The board does not connect until you fix it. |
 | `edge: connected`, but never `edge: ready`, then reconnects | The board may run a library older than 0.2.0, which AgentRuntime no longer accepts. Update the library and flash again. |
+| The board goes offline and online about every 90 seconds | It runs library 0.2.0 or 0.3.0. Update to 0.4.0 and flash again. |
 | Online and offline, over and over | Two boards use the same secret. Give each board its own endpoint. |
 | `device_command` answers `denied` with `unknown_command` | The command is not approved yet. Approve it on the endpoint page under **Waiting for approval**; a connected board can use it at once. |
 | `device_command` answers `denied` with `no_grant` or `invalid_args` | Add a grant for the caller, or fix the arguments (`arg_errors` lists them) |
