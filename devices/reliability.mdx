@@ -9,7 +9,7 @@ A command to a device can go wrong in many places: the connection drops, the boa
 The rule behind all of it: **when AgentRuntime cannot keep a guarantee, it refuses to run the command or it reports the outcome as uncertain.** It never quietly gives a weaker guarantee than the one you declared.
 
 <Note>
-  Everything on this page applies from **protocol 2**: the Arduino library [AgentRuntimeEdge](/devices/arduino-library) 0.2.0 and the [MicroPython package](/devices/micropython) 0.2.0 or later. Earlier library versions cannot connect to AgentRuntime any more: flash 0.2.0 before you connect a board.
+  Everything on this page applies from **protocol 2**: the Arduino library [AgentRuntimeEdge](/devices/arduino-library) 0.2.0 and the [MicroPython package](/devices/micropython) 0.2.0 or later. Use the current versions, 0.4.0 and 0.3.0: older ones cannot connect, or reconnect about every 90 seconds while idle.
 </Note>
 
 ## Delivery policies
