@@ -253,6 +253,7 @@ The library's `RelayButton` and `ProfileRelayButton` examples use a relay on **D
 
 | What you see | Cause and fix |
 |--------------|---------------|
+| The sketch does not compile, and the errors name `EdgeArgs`, `EdgeResult` or `EdgeFields` | An older library is installed. Install **AgentRuntimeEdge** 0.5.0. A board that already runs 0.4.0 keeps working. |
 | No port in the Arduino IDE | Use a data cable, and install the CH340 or CP210x driver |
 | Upload fails | Close the serial monitor. Hold **FLASH** while the upload starts. |
 | Nothing after a reset except unreadable characters | The ESP8266 prints its start message at another speed. Set the monitor to 115200 and wait for `wifi: connected`. |
