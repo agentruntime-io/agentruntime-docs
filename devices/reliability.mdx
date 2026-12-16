@@ -255,11 +255,11 @@ The device writes to its journal before it runs a journaled command, and again a
 You can often find out what really happened from the hardware: a counter, a position sensor, a door switch. Register a **resolver**. It runs once for each interrupted command after a restart, and may say done, failed or "don't know":
 
 ```cpp
-edge.onInterrupted([](const EdgeInterrupted& c) {
-  if (strcmp(c.command, "dispense") == 0) {
-    return dispensedCounterMoved() ? EdgeVerdict::done() : EdgeVerdict::failed("not_dispensed");
-  }
-  return EdgeVerdict::unknown();
+edge.onInterrupted([](const EdgeInterrupted& c, EdgeResult& result) {
+  if (strcmp(c.command, "dispense") != 0) return EdgeVerdict::Unknown;
+  if (dispensedCounterMoved()) return EdgeVerdict::Done;   // result.set(…) adds values to the answer
+  result.fail("not_dispensed");
+  return EdgeVerdict::Failed;
 });
 ```
 

@@ -29,7 +29,7 @@ Devices with no network of their own (Zigbee, Bluetooth, LoRa, serial) connect t
 | ESP32-S2, ESP32-S3 | Xtensa | Arduino-ESP32 core | Library | Possible; not tested yet |
 | ESP32-C3, ESP32-C6 | RISC-V | Arduino-ESP32 core | Library | Possible; not tested yet |
 | Any ESP32 | any | ESP-IDF | Port | Possible |
-| ESP8266 (NodeMCU, Wemos D1 mini) | Xtensa | Arduino ESP8266 core 3.1.2 | [Library](/devices/arduino-library#esp8266-nodemcu-wemos-d1-mini) | Supported since library 0.3.0; compiled, not yet run on hardware. Little RAM: use the [Lite build](/devices/arduino-library#lite-build). See [Get started with an ESP8266](/devices/esp8266-quickstart) |
+| ESP8266 (NodeMCU, Wemos D1 mini) | Xtensa | Arduino ESP8266 core 3.1.2 | [Library](/devices/arduino-library#esp8266-nodemcu-wemos-d1-mini) | Supported since library 0.3.0; compiled, not yet run on hardware. Little RAM: use the [Lite version](/devices/arduino-library#choose-full-or-lite). See [Get started with an ESP8266](/devices/esp8266-quickstart) |
 | Raspberry Pi Pico W, Pico 2 W (RP2040, RP2350) | ARM Cortex-M0+ / M33 | Arduino-Pico core 6.5.0 | [Library](/devices/arduino-library#raspberry-pi-pico-w-and-pico-2-w) | Supported since library 0.1.1; compiled, not yet run on hardware |
 | Arduino Nano 33 IoT, MKR WiFi 1010 (SAMD21 with NINA Wi-Fi) | ARM Cortex-M0+ | Arduino SAMD core | Adapter | Possible; TLS runs in the Wi-Fi module |
 | Arduino Portenta H7, Opta, Nicla | ARM Cortex-M7/M4 | Arduino Mbed core | Adapter | Possible |
@@ -286,7 +286,7 @@ Protocol 2 adds: `stale_session` (the relay closes such a connection), `slow_dow
 
 A device refuses a command, without running it, with an `error` message carrying the command's `id` and one of these codes: `stale_session`, `expired`, `stale_command`, `superseded`, `journal_full`, `journal_busy`, `storage_failed`. AgentRuntime records each as **not executed**.
 
-The library puts these in `ack.error`: `unknown_resource`, `unknown_command`, `invalid_args`, `busy` (more than 16 commands waiting), `result_too_large`, `failed` (the handler returned false without a message), or the handler's own message.
+The library puts these in `ack.error`: `unknown_resource`, `unknown_command`, `invalid_args`, `busy` (more than 16 commands waiting), `invalid_result` (a value that does not fit its field in the profile), `failed` (the handler returned false without a message), or the handler's own message.
 
 ## Conformance checklist
 

@@ -88,12 +88,12 @@ Because the same desired state arrives after every reconnect, applying it must b
     Add a handler with `onDesired()`. It gets only the keys to set. Return `true` when they are applied.
 
     ```cpp
-    relay->onDesired([](JsonObject desired, JsonObject state) {
-      if (desired["relay"].is<bool>()) {
-        relayOn = desired["relay"];
+    relay->onDesired([](const EdgeArgs& desired, EdgeResult& state) {
+      if (desired.has("relay")) {
+        relayOn = desired.getBool("relay");
         digitalWrite(RELAY_PIN, relayOn ? HIGH : LOW);
       }
-      state["relay"] = relayOn;   // optional: report what the device really has
+      state.set("relay", relayOn);   // optional: report what the device really has
       return true;
     });
     ```

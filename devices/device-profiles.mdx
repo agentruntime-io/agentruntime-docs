@@ -44,7 +44,7 @@ When a version is published, AgentRuntime computes a hash over everything a devi
 
 Members of a workspace with the `edge:write` permission create profiles, edit drafts, publish and deprecate. Publishing needs this permission because it also approves the version's commands, as approving capabilities does. Members with `edge:read` can see profiles.
 
-A profile belongs to one workspace. **Platform profiles** are published by AgentRuntime for the library examples and any workspace can use them. For example, `platform.relay_button` (number 1) is the relay and button of the Arduino Lite example. A device can use a profile from its own workspace or a platform profile, and nothing else. Sharing profiles between workspaces is not supported.
+A profile belongs to one workspace. **Platform profiles** are published by AgentRuntime for the library examples and any workspace can use them. For example, `platform.relay_button` (number 1) is the relay and button of the Arduino example `ProfileRelayButton`. A device can use a profile from its own workspace or a platform profile, and nothing else. Sharing profiles between workspaces is not supported.
 
 ## Create a profile in the Console
 
@@ -99,7 +99,7 @@ agentruntime edge profile code acme.relay_button@3 --lang arduino > relay_button
 agentruntime edge profile code acme.relay_button@3 --lang micropython > relay_button_profile.py
 ```
 
-Use the header with the Arduino [Lite build](/devices/arduino-library#lite-build). The MicroPython module is for edge-micropython 0.3.0.
+Use the header with the Arduino library, in the full or the Lite version: see [Use a device profile](/devices/arduino-library#use-a-device-profile). The full version cannot use a profile with `enum`, `object` or `array` fields yet: the board reports `InvalidCapabilities` with `profile_header_outdated` and does not connect. Use Lite for such a profile. The MicroPython module is for edge-micropython 0.3.0.
 
 ## Pin an expected profile on an endpoint
 
@@ -109,7 +109,7 @@ The endpoint page and the endpoint API show the profile and version the device a
 
 ## Refusals
 
-If AgentRuntime cannot accept a device's profile, it sends an `error` with one of these codes and closes the connection. The library reports `InvalidCapabilities` with the code as detail, and retries slowly, because a fleet built against an unpublished version should not reconnect in a tight loop.
+If AgentRuntime cannot accept a device's profile, it sends an `error` with one of these codes and closes the connection. The Arduino library reports the status `ProfileRefused` with the code as detail, and retries slowly, because a fleet built against an unpublished version should not reconnect in a tight loop.
 
 | Code | Meaning |
 |------|---------|
