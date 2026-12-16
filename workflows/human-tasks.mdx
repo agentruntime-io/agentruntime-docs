@@ -162,6 +162,8 @@ The text they write becomes the step result under `field`: `{{steps.<step-id>.re
 
 A task that has a conversation to return to also shows **Hand back to the agent**. It completes the step without a reply (`{{steps.<step-id>.result.handed_back}}` is `true`), sends nothing to the customer, and gives the conversation back so the agent answers the messages that arrived while the task was open. **Don't reply** drops those messages. See [Hand off to a person](/workflows/conversation-sessions#hand-off-to-a-person).
 
+A workflow can also close a hand-off by itself when the contact no longer needs a person: set **Check each new message while the task waits** on the Human step to an LLM or Lua step that judges each new message. When it says so, the task completes as handed back (`handed_back` is `true` and `reason` is `contact_left`), the same as the button. If you were writing a reply at that moment, Command Center tells you the conversation went back to the agent and lets you copy your text. See [Let the contact leave the hand-off](/workflows/conversation-sessions#let-the-contact-leave-the-hand-off).
+
 ## Questions from agents
 
 An agent that is stuck can ask a person instead of guessing. The question shows in **Needs you** as **Question from the agent**, with an answer box (**Send answer**) and **End run**. Your answer goes back to the agent, which continues. An agent can also carry on with an assumption and ask you to check it (**The agent's assumption**: **Looks right**, **Dismiss**, **Correct it**). You control this per agent step with **Agent may ask a person**, **Max questions per run**, and **Answer within (minutes, optional)**. See [Autonomous episodes](/workflows/autonomous-episodes).
