@@ -206,6 +206,83 @@ To give the person a reply box, add a `response` to the step's `task_payload`:
 
 The agent decides when to hand off. A common pattern is an agent with an output schema that returns `action: "reply"` or `action: "human"`, and a human step after it with `skip_when` on `action == "reply"`. The [WhatsApp guide](/guides/whatsapp-customer-chat) builds this end to end.
 
+### Let the contact leave the hand-off
+
+While a hand-off task is open, every message from the contact goes to the person. A contact who writes *I don't need a person* or taps an option the agent could handle would wait for the timeout. **Check each new message while the task waits** (`conversation.leave_check`) lets the workflow notice that and give the conversation back at once. It is off until you pick a step.
+
+The setting names a **check step** in the same workflow: an **LLM** step with your instructions and model, or a **Lua** step with fixed rules. Each time the contact writes during the hand-off, the platform runs the check step on the new message together with the recent ones:
+
+- If it clearly says the contact no longer needs a person, the task closes exactly as if the person had clicked **Hand back to the agent**: nothing is sent, the conversation shows *The contact no longer needs a person; the conversation is handed back*, and the agent answers the messages that arrived during the hand-off.
+- If it says no, isn't sure, fails, times out, or answers something that isn't an answer, the conversation stays with the person.
+
+The platform knows nothing about what the check looks for. The rules are your check step's instructions or script, so each hand-off can have its own.
+
+The check step reads the message like any other step reads its input:
+
+| Field | What it holds |
+|---|---|
+| `{{input.text}}`, `{{input.type}}` | The newest message and its type. A tap on a button or list option arrives as its title, with the type your channel gives it (on WhatsApp, `interactive`). |
+| `{{input.conversation.transcript}}` | The messages before the hand-off and since, as plain lines, oldest first. |
+| `{{input.conversation.new_messages}}` | The messages since the hand-off (the newest ten) as a list, with their `text`, `type`, and `received_at`. |
+| `{{input.conversation.before_handoff}}` | The messages the agent answered just before it handed off. |
+| `{{input.conversation.handoff.title}}`, `{{input.conversation.handoff.message}}` | What the person was asked: the task's title and message. |
+| `{{input.*}}` | Everything else the run's input carries, such as `contact_name`. |
+
+In a Lua step the same data is the `input` table, for example `input.text` and `input.conversation.new_messages`.
+
+The step answers with `hand_back`. An LLM step replies with a JSON object only; a Lua step returns a table:
+
+```json
+{ "hand_back": true, "reason": "Tapped a booking option" }
+```
+
+Only `true` hands the conversation back. `false`, a missing `hand_back`, a value that isn't `true` or `false`, or text that isn't JSON all leave the conversation with the person. `reason` is optional and shows in the run log.
+
+```json
+{
+  "id": "staff_reply",
+  "type": "human",
+  "task_payload": { "title": "Reply to {{input.contact_name}}", "response": { "field": "reply" } },
+  "conversation": {
+    "return_to": "assistant",
+    "leave_check": "leave_check",
+    "while_waiting": [{ "on_message": 1, "reply": "Thanks! A member of our team will reply here shortly." }]
+  }
+},
+{
+  "id": "leave_check",
+  "type": "llm",
+  "name": "Leave check",
+  "model_ref": "direct.anthropic.claude-haiku-5-5",
+  "timeout_s": 20,
+  "system_prompt": "You decide whether a contact who was handed to a person still needs that person. Answer with a JSON object only.",
+  "prompt": "A person was asked to take over: {{input.conversation.handoff.message}}\n\n{{input.conversation.transcript}}\n\nNewest message ({{input.type}}): {{input.text}}\n\nIf the contact clearly no longer needs a person, answer {\"hand_back\": true, \"reason\": \"...\"}. Otherwise, or if you are not sure, answer {\"hand_back\": false, \"reason\": \"...\"}."
+}
+```
+
+For fixed rules, use a Lua step instead. It costs nothing and answers at once, but it only knows the words you list:
+
+```lua
+local text = string.lower(input.text or "")
+for _, phrase in ipairs({ "i don't need a person", "never mind", "book a table" }) do
+  if string.find(text, phrase, 1, true) then
+    return { hand_back = true, reason = "said: " .. phrase }
+  end
+end
+return { hand_back = false }
+```
+
+How it behaves:
+
+- **It never runs in the workflow.** The check step runs only on the contact's messages during a hand-off. Leave it unconnected: it doesn't start with the run and it doesn't keep the run open. A step that another step runs after can't be a check, and saving the workflow checks this, along with the step's type.
+- **One check at a time.** Messages that arrive while a check runs wait for the next one, which judges the newest message with the recent ones. A verdict on an older message never decides over a newer one: if the contact writes *I don't need a person* and then *actually, I do need someone*, the second message decides.
+- **Automatic replies wait for the verdict.** The **Replies while nobody has answered** for a message go out once the check says the contact stays. A contact whose message hands the conversation back is not also told that a person will reply.
+- **A person and the check at the same moment.** One of them closes the task and the other has no effect. A person whose reply arrives second sees *The conversation went back to the agent* in Command Center, and can copy the text they wrote with **Copy your reply**. It was not sent.
+- **Cost and speed.** An LLM check is an ordinary LLM step, billed by tokens like any other, once for each message it judges. A small, fast model is enough, and its default time limit is 30 seconds (set `timeout_s`, up to 120). A Lua check costs nothing extra.
+- **The run log shows each decision.** Each check adds a line such as *Checked: the contact no longer needs a person: tapped a booking option*, with the model and its token use in the event's details.
+
+In Workflow Studio, pick the step in the hand-off step's **Check each new message while the task waits (optional)** field, or click **Add a check step** to create an LLM step with starting instructions that you can edit. The list shows LLM and Lua steps that nothing else is connected after. It has no effect unless the workflow's **One run per conversation** is on.
+
 ## Files, voice notes, and locations
 
 A message can carry more than text. When a contact sends a photo, video, voice note, audio file, document, or sticker, AgentRuntime stores the file in your workspace's file storage and the message carries it as an **attachment**. A shared location or contact cards come through too. A file that can't be fetched doesn't stop the message: its attachment carries an `error` instead of a `file_id`, and the text still arrives.
