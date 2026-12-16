@@ -7,7 +7,7 @@ description: Use the AgentRuntimeEdge library on an ESP32, a Raspberry Pi Pico W
 `AgentRuntimeEdge` is an open-source (MIT) Arduino library for ESP32 boards, the Raspberry Pi Pico W and Pico 2 W, and ESP8266 boards (NodeMCU, Wemos D1 mini). You declare what your device can do; the library connects to AgentRuntime, describes the device, runs commands, sends events and state, and reconnects on its own.
 
 <Note>
-  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use **version 0.4.0**. Flash boards that run an older version again: 0.1.x cannot connect any more, and 0.2.0 and 0.3.0 drop and reopen an idle connection about every 90 seconds, because the board now sends the [heartbeat](/devices/compact-protocol#heartbeat). The library is compiled for the Arduino-ESP32 core 4.0.0. Version 0.1.x ran against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU); no version has been run on physical hardware yet.
+  The library is on GitHub: [agentruntime-io/edge-arduino](https://github.com/agentruntime-io/edge-arduino), and in the Arduino Library Manager. Use **version 0.5.0**. Sketches written for 0.4.0 or older need small changes: see [Update an older sketch](#update-an-older-sketch). Flash boards that run 0.3.0 or older again: 0.1.x cannot connect any more, and 0.2.0 and 0.3.0 drop and reopen an idle connection about every 90 seconds, because the board now sends the [heartbeat](/devices/compact-protocol#heartbeat). The library is compiled for the Arduino-ESP32 core 4.0.0. Version 0.1.x ran against AgentRuntime on an emulated ESP32 (Wokwi and Espressif QEMU); no version has been run on physical hardware yet.
 </Note>
 
 **What you need:**
@@ -24,13 +24,13 @@ The library needs two other libraries: **ArduinoJson** 7 and **WebSockets** by M
 arduino-cli lib install ArduinoJson WebSockets
 ```
 
-Then install `AgentRuntimeEdge` itself, version 0.4.0. In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
+Then install `AgentRuntimeEdge` itself, version 0.5.0. In the Arduino IDE, search for **AgentRuntimeEdge** in **Library Manager**. With `arduino-cli`:
 
 ```bash
-arduino-cli lib install AgentRuntimeEdge@0.4.0
+arduino-cli lib install AgentRuntimeEdge@0.5.0
 ```
 
-To install from the GitHub release instead, download `AgentRuntimeEdge-0.4.0.zip` from the [v0.4.0 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.4.0) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
+To install from the GitHub release instead, download `AgentRuntimeEdge-0.5.0.zip` from the [v0.5.0 release](https://github.com/agentruntime-io/edge-arduino/releases/tag/v0.5.0) and choose **Sketch > Include Library > Add .ZIP Library** in the Arduino IDE.
 
 New to the library? [Get started with an ESP32](/devices/esp32-quickstart) or [with an ESP8266](/devices/esp8266-quickstart) walks through a first board step by step.
 
@@ -38,24 +38,33 @@ The library's examples then appear under **File > Examples > AgentRuntimeEdge**.
 
 ## Choose full or Lite
 
-The library comes in two versions. You install both at once, and choose one with the first lines of your sketch. Use one of them in a sketch, not both.
+The library comes in two versions, and you install both at once. One line in your sketch chooses the version:
+
+```cpp
+#include <AgentRuntimeEdge.h>        // full
+#include <AgentRuntimeEdgeLite.h>    // Lite
+```
+
+Use one of the two lines, not both. **The rest of the sketch is the same.** To change the version, change this line and upload the sketch again.
+
+**Which one?** Use Lite on an ESP8266, and full on an ESP32 or a Pico W. Change to Lite when your program does not fit on the board, or when the board runs out of memory.
 
 | | Full | Lite |
 |---|---|---|
-| Line in your sketch | `#include <AgentRuntimeEdge.h>` | `#include <AgentRuntimeEdgeLite.h>` |
-| Made for | Boards with more memory, such as the ESP32 | Small boards, such as the ESP8266. It also runs on the ESP32 and the Pico W. |
-| Commands, events, state, reconnecting | Yes | Yes |
-| Events kept while the board is offline | Yes | Yes, until the board restarts |
-| Events kept through a restart or power cut | Yes, with [storage](#storage-for-the-journal-and-the-outbox) | No |
-| Commands that [need a journal](/devices/reliability#commands-that-need-a-journal) | Yes, with storage | No, they are refused |
-| Over-the-air updates, MQTT, [provisioning keys](/devices/provisioning) | On an ESP32 | No |
-| Messages | JSON text | [Compact binary](/devices/compact-protocol), several times smaller |
-| Program size on an ESP8266 | 482 KB | 384 KB |
-| Examples | `RelayButton`, `ESP8266RelayButton`, `PicoWRelayButton` | `LiteRelayButton`, `LiteDynamicRelay` |
+| Commands, events, state, reconnecting, [device profiles](/devices/device-profiles) | Yes | Yes |
+| Events wait while the board is offline | Yes | Yes, until the board restarts |
+| Events survive a restart or power cut | Yes, with [storage](#storage-for-the-journal-and-the-outbox) | No |
+| Commands that [need a journal](/devices/reliability#commands-that-need-a-journal), such as `final` commands | Yes, with storage | No, the board refuses them |
+| Over-the-air updates, MQTT, [provisioning keys](/devices/provisioning), key rotation | On an ESP32 | No |
+| Program size on an ESP8266 | 452 KB | 386 KB |
 
-**Not sure?** Use Lite on an ESP8266, and full on an ESP32.
+If your sketch uses something that Lite does not have, it does not compile with Lite. The error names the feature and tells you to include `AgentRuntimeEdge.h`.
 
-The two versions look alike, but you write command handlers and events a little differently. To move a sketch from one to the other, change the `#include` and those parts. This page describes the full version. [Lite build](#lite-build) shows the same for Lite.
+Three things to know before you change to Lite:
+
+- **A `final` command still compiles, but the board refuses it** with `journal_required`. Lite cannot remember a command through a restart, so it does not run one that must never run twice.
+- **Lite has less room for values.** An event or a state can hold 48 bytes of values, and a command's result 96. That is enough for a few numbers or a short text. The description of all your devices together, with names and schemas, can be 768 bytes. If something does not fit, `emit()` and `report()` fail, the result is left out of the answer, or the board reports `InvalidCapabilities` and does not connect. You can [make the room bigger](#lite-sizes).
+- **A handler cannot be a lambda that captures variables.** Use global variables, as the examples do, or [pass a pointer](#give-a-handler-your-own-object).
 
 ## A complete example
 
@@ -63,7 +72,7 @@ This sketch is a relay that workflows can switch, and a button whose presses sta
 
 ```cpp
 #include <WiFi.h>
-#include <AgentRuntimeEdge.h>
+#include <AgentRuntimeEdge.h>           // or <AgentRuntimeEdgeLite.h>: nothing else changes
 
 #define WIFI_SSID "your-wifi"
 #define WIFI_PASS "your-password"
@@ -75,6 +84,7 @@ EdgeResource* relay;
 bool relayOn = false, reportedOn = true;
 
 void setup() {
+  Serial.begin(115200);
   pinMode(RELAY_PIN, OUTPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -82,13 +92,16 @@ void setup() {
 
   edge.begin(EDGE_KEY);                 // router.agentruntime.io:443 over TLS
   edge.setFirmwareVersion("relay-button-1.0");
+  edge.onStatus([](EdgeStatus s, const char* detail) {
+    Serial.printf("edge: %s %s (free memory %u)\n", edgeStatusName(s), detail, (unsigned)ESP.getFreeHeap());
+  });
   relay = &edge.device("relay1", "Living room switch");
   relay->command("set_relay",
       R"({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"],"additionalProperties":false})",
-      "undoable", [](JsonObject args, JsonObject result) {
-        relayOn = args["on"];
+      "undoable", [](const EdgeArgs& args, EdgeResult& result) {
+        relayOn = args.getBool("on");
         digitalWrite(RELAY_PIN, relayOn ? HIGH : LOW);   // set, never toggle
-        result["relay"] = relayOn;
+        result.set("relay", relayOn);
         return true;
       });
   relay->event("button_pressed");
@@ -100,21 +113,21 @@ void loop() {
   static int last = HIGH, presses = 0;
   int now = digitalRead(BUTTON_PIN);
   if (last == HIGH && now == LOW) {     // the button was pressed
-    JsonDocument p;
-    p["count"] = ++presses;
+    EdgeFields<32> p;                   // room for 32 bytes of values
+    p.set("count", ++presses);
     relay->emit("button_pressed", p);
   }
   last = now;
   if (reportedOn != relayOn) {          // report the state when it changes
-    JsonDocument s;
-    s["relay"] = reportedOn = relayOn;
+    EdgeFields<32> s;
+    s.set("relay", reportedOn = relayOn);
     relay->report(s);
   }
   delay(20);                            // also debounces the button
 }
 ```
 
-Upload it, open the Serial Monitor, and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
+Upload it and open the Serial Monitor at 115200 baud. When it prints `edge: ready`, the board is online. Then check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
 
 The library's `RelayButton` example also includes a [Wokwi](https://wokwi.com) project (`diagram.json` and `wokwi.toml`), so you can try it in the simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password. The project has not been run in Wokwi yet.
 
@@ -144,10 +157,10 @@ The library also runs on ESP8266 boards (ESP-12E/F modules such as the NodeMCU a
 1. Install the ESP8266 core: add `https://arduino.esp8266.com/stable/package_esp8266com_index.json` to the board manager URLs and install **esp8266** 3.1.2. With `arduino-cli`: `arduino-cli core install esp8266:esp8266@3.1.2`.
 2. Choose **NodeMCU 1.0 (ESP-12E Module)** (also right for the LoLin NodeMCU V3) or **LOLIN(WEMOS) D1 R2 & mini**, and keep the default Flash Size (4 MB with a 2 MB file system: the example keeps its journal and saved events there). NodeMCU boards with a CH340 USB chip need its driver on Windows and older macOS.
 3. Start with [Get started with an ESP8266](/devices/esp8266-quickstart), or open an example:
-   - `LiteRelayButton` and `LiteDynamicRelay` use the [Lite build](#lite-build). Use it for most ESP8266 projects: the program is about 94 KB smaller, and more memory stays free while it runs. See [Choose full or Lite](#choose-full-or-lite).
-   - `ESP8266RelayButton` uses the full build. Use it when the board needs a journal or must keep events through a restart.
+   - `RelayButton` with the line `#include <AgentRuntimeEdgeLite.h>`. Use Lite for most ESP8266 projects: the program is about 66 KB smaller, and more memory stays free while it runs. See [Choose full or Lite](#choose-full-or-lite).
+   - `ESP8266RelayButton` uses the full version and the board's flash storage. Use it when the board needs a journal or must keep events through a restart.
 
-The ESP8266 has about 80 KB of RAM. A sketch gets about 40 KB of heap after Wi-Fi, and the TLS connection to AgentRuntime takes about half of that, so keep commands, events and schemas small. What differs from an ESP32 in the full build:
+The ESP8266 has about 80 KB of RAM. A sketch gets about 40 KB of heap after Wi-Fi, and the TLS connection to AgentRuntime takes about half of that, so keep commands, events and schemas small. What differs from an ESP32 in the full version:
 
 | | ESP32 | ESP8266 |
 |---|---|---|
@@ -177,30 +190,85 @@ r.command(name, inputSchema, actionClass, handler, description);
 | `name` | The command name, for example `set_relay` |
 | `inputSchema` | A JSON Schema (draft 2020-12) for the arguments, as a string. AgentRuntime checks every call's arguments against it before anything is sent. At most 16 KB, with only local `$ref`s. |
 | `actionClass` | `read_only`, `undoable` or `final`. See [Command classes](/devices/overview#command-classes). Without a class the command is `final`. |
-| `handler` | Your function. It gets the arguments and a result object to fill. Return `true` for success. To fail, set `result["error"] = "…"` and return `false`. |
+| `handler` | Your function. It reads the arguments and fills the result. Return `true` for success. To fail, call `result.fail("why")` and return `false`. See [Read arguments and fill the result](#read-arguments-and-fill-the-result). |
 | `description` | Optional text that agents read to decide when to use the command |
 | `options` | Optional `EdgeCommandOptions`: the [delivery policy](/devices/reliability#declare-a-policy) (`delivery`, `maxQueueS`, `tracking`, `retry`, `maxTriggerAgeS`). Without it the policy follows the class. |
 
 Handlers run from `edge.loop()`. Keep them short: the platform waits for the answer for 10 seconds by default.
 
-What the library does for you:
+### Read arguments and fill the result
 
-- **No double runs.** A workflow that retries a command sends the same command id. The library remembers the last 32 ids per device in RAM, and journaled commands in its [journal](/devices/reliability#guarantees) in flash, and answers a repeated id with the first answer, without running the handler again. The journal survives a restart.
+A handler gets the arguments as `EdgeArgs` and fills an `EdgeResult`:
+
+```cpp
+bool setPump(const EdgeArgs& args, EdgeResult& result) {
+  int speed = args.getInt("speed", 50);        // 50 when the caller left it out
+  if (speed > 80 && !coverClosed) {
+    result.fail("cover_open");                 // the command failed, and why
+    return false;
+  }
+  analogWrite(PUMP_PIN, speed * 255 / 100);
+  result.set("speed", speed);
+  return true;
+}
+```
+
+| To read | Call |
+|---|---|
+| A value | `getBool("on")`, `getInt("n")`, `getUint("n")`, `getFloat("t")`, `getString("name")`. The second argument is the default, used when the value is missing or has another type. `getString` has no default. |
+| Whether a value was sent | `has("name")` |
+| An object inside the arguments | `args.object("limits").getInt("max")` |
+| An array | `EdgeArray steps = args.array("steps");` then `steps.length()` and `steps.getInt(0)` |
+| A value of any type, to pass on unchanged | `result.set("level", args.value("level"))` |
+
+`getString` gives a piece of the received message, not a normal C string. Compare it with `.equals("auto")`, or copy it with `.copy(buffer, sizeof buffer)`.
+
+The library refuses a command that misses a `required` argument. Your handler does not run.
+
+In the Lite version a result has room for 96 bytes of values. A larger result is dropped: the command is still `done`, and the answer says `result_truncated`. [Lite sizes](#lite-sizes) says how to make the room bigger.
+
+### Give a handler your own object
+
+A handler can get a pointer of yours as its first argument. This works in both versions:
+
+```cpp
+struct Relay { int pin; bool on; };
+Relay lamp = {26, false};
+
+bool setLamp(void* me, const EdgeArgs& args, EdgeResult& result) {
+  Relay* r = (Relay*)me;
+  r->on = args.getBool("on");
+  digitalWrite(r->pin, r->on ? HIGH : LOW);
+  result.set("on", r->on);
+  return true;
+}
+
+// in setup():
+r.command("set_lamp", schema, "undoable", setLamp, &lamp);
+```
+
+### What the library does with a command
+
+- **No double runs.** A workflow that retries a command sends the same command id. The library remembers the last 32 ids per device in RAM, and, in the full version, journaled commands in its [journal](/devices/reliability#guarantees) in flash, and answers a repeated id with the first answer, without running the handler again. The journal survives a restart.
 - **Expiry.** Each command carries how long it may wait. If that time has passed by the time it would run, the library refuses it with `expired` and does not run it.
 - **Checks before running.** The library also refuses, without running, a command meant for an earlier connection (`stale_session`), an old copy of a journaled command (`stale_command`), an older command of a `desired_state` command that already ran newer (`superseded`), and a journaled command it cannot record (`journal_full`, `journal_busy`, `storage_failed`). See [Refused before running](/devices/reliability#refused-before-running).
 
 Make physical commands idempotent: **set** a value (`on: true`), never **toggle**. If the connection drops after a command was sent, the platform cannot know whether it ran, and a retry must be harmless.
 
-A new command, or a change to a command after the first connection, waits for a workspace admin's approval in the Console. Until then `edge.pending("relay1", "set_relay")` is `true` and the platform does not send that command. `edge.accepted("relay1", "set_relay")` is `true` once it can be used. `edge.unavailable("relay1", "set_relay")` is `true` when the command needs a journal the board does not have.
+A new command, or a change to a command after the first connection, waits for a workspace admin's approval in the Console. Until then `edge.pending("relay1", "set_relay")` is `true` and the platform does not send that command. `edge.accepted("relay1", "set_relay")` is `true` once it can be used. `edge.unavailable("relay1", "set_relay")` is `true` when the command needs a journal the board does not have. Lite has only `accepted`.
 
 ### Interrupted commands
 
-If the board loses power while a journaled command runs, it does not run it again after the restart, and AgentRuntime marks it `unknown`, `interrupted`. Register a resolver to settle it from the hardware:
+This is for the full version. If the board loses power while a journaled command runs, it does not run it again after the restart, and AgentRuntime marks it `unknown`, `interrupted`. Register a resolver to settle it from the hardware:
 
 ```cpp
-edge.onInterrupted([](const EdgeInterrupted& c) {
-  // c.id, c.resource, c.command
-  return EdgeVerdict::unknown();   // or EdgeVerdict::done("{\"dispensed\":1}") or EdgeVerdict::failed("jammed")
+edge.onInterrupted([](const EdgeInterrupted& c, EdgeResult& result) {
+  // c.id, c.resource and c.command say which command it was
+  if (itemDropped()) {
+    result.set("dispensed", 1);
+    return EdgeVerdict::Done;
+  }
+  return EdgeVerdict::Unknown;     // or result.fail("jammed") and EdgeVerdict::Failed
 });
 ```
 
@@ -212,19 +280,36 @@ It runs once for each interrupted command, from `edge.loop()`. See [Interrupted 
 r.event("button_pressed");                                  // any JSON object as payload
 r.event("temperature", R"({"type":"object","properties":{"c":{"type":"number"}}})");
 
-EdgeEventOptions keep;                                      // keep in flash until confirmed
+EdgeEventOptions keep;                                      // full version: keep in flash until confirmed
 keep.durability = EdgeDurability::Persistent;
 r.event("door_opened", nullptr, "The door opened", keep);
 
-JsonDocument p;
-p["count"] = 3;
-EdgeEmit out = r.emit("button_pressed", p);                 // or r.emit("button_pressed", p, "press-42")
+EdgeFields<32> p;                                           // room for 32 bytes of values
+p.set("count", 3);
+EdgeEmit out = r.emit("button_pressed", p);
 if (!out.ok()) Serial.println(out.name());
 ```
 
-Each event has a payload schema; without one, any JSON object is accepted. `emit()` puts the event in the board's outbox with a unique id, and the library sends it, and sends it again after a reconnect, until AgentRuntime confirms it. AgentRuntime stores and fires each id once. This works while the board is offline too. Pass your own key as the third argument, such as an order number, if two different events must count as one. `emitJson(event, json, key)` takes the payload as a JSON string.
+Each event has a payload schema; without one, any JSON object is accepted. `emit()` puts the event in the board's outbox with a unique id, and the library sends it, and sends it again after a reconnect, until AgentRuntime confirms it. AgentRuntime stores and fires each id once. This works while the board is offline too.
 
-`EdgeEventOptions` sets `durability` (`Ram`, the default, or `Persistent`), `fallbackRam`, `overflow` (`DropOldest` or `DropNewest`) and `maxAgeS`. `emit()` returns an `EdgeEmit`: `ok()` is `true` when the event is kept until confirmed, and `name()` is the outcome, such as `persisted`, `buffered_volatile` or `rejected_capacity`. See [Reliable events and history](/devices/events) for every outcome and default.
+The values of an event go into `EdgeFields<N>`, where N is the room in bytes. Set an array with an `EdgeList<N>`, and an object inside the values with another `EdgeFields<N>`:
+
+```cpp
+EdgeList<32> levels;
+levels.add(12);
+levels.add(15);
+
+EdgeFields<64> p;
+p.set("unit", "cm");
+p.set("levels", levels);
+r.emit("measured", p);
+```
+
+A number takes about 10 bytes plus 4 for its name, and a text its length plus 8. If the values do not fit, nothing is sent and `emit()` returns `rejected_size`, so check `ok()` while you write the sketch. In Lite an event can hold 48 bytes, unless you change the [Lite sizes](#lite-sizes). Event names must be declared, and `emit()` works only after `edge.begin()`.
+
+In the full version you can pass your own key as the third argument, such as an order number, if two different events must count as one: `r.emit("order_packed", p, "order-42")`.
+
+In the full version, `EdgeEventOptions` sets `durability` (`Ram`, the default, or `Persistent`), `fallbackRam`, `overflow` (`DropOldest` or `DropNewest`) and `maxAgeS`. `emit()` returns an `EdgeEmit`: `ok()` is `true` when the event is kept until confirmed, and `name()` is the outcome, such as `persisted`, `buffered_volatile` or `rejected_capacity`. See [Reliable events and history](/devices/events) for every outcome and default.
 
 To start a workflow from an event, add a [device trigger](/devices/use-devices-in-workflows#start-a-workflow-from-a-device-event).
 
@@ -233,27 +318,27 @@ To start a workflow from an event, add a [device trigger](/devices/use-devices-i
 ```cpp
 r.state(R"({"type":"object","properties":{"relay":{"type":"boolean"}}})");
 
-JsonDocument s;
-s["relay"] = true;
-r.report(s);                                                // or r.reportJson("{\"relay\":true}")
+EdgeFields<32> s;
+s.set("relay", true);
+r.report(s);
 ```
 
 State is the device's current values, such as whether a relay is on or the last temperature. AgentRuntime checks each report against the state schema and keeps the latest one, which `device_state` returns. The library sends at most one report per second per device (the latest wins), and sends it again after every reconnect.
 
-To keep every change, including changes while the board is offline, call `r.stateHistory(EdgeStateHistory::Ram)` or `EdgeStateHistory::Persistent`. Each changed `report()` then goes through the outbox like an event. See [State history](/devices/events#state-history).
+To keep every change, including changes while the board is offline, use the full version and call `r.stateHistory(EdgeStateHistory::Ram)` or `EdgeStateHistory::Persistent`. Each changed `report()` then goes through the outbox like an event. See [State history](/devices/events#state-history).
 
 ## Desired state
 
 A workflow, an agent or the Console can set the state a device should have. See [Desired state](/devices/desired-state). Handle it with `onDesired()`:
 
 ```cpp
-relay->onDesired([](JsonObject desired, JsonObject state) {
-  if (desired["relay"].is<bool>()) {
-    relayOn = desired["relay"];
+relay->onDesired([](const EdgeArgs& desired, EdgeResult& state) {
+  if (desired.has("relay")) {
+    relayOn = desired.getBool("relay");
     digitalWrite(RELAY_PIN, relayOn ? HIGH : LOW);
   }
-  state["relay"] = relayOn;   // optional: what the device really has now
-  return true;                // applied
+  state.set("relay", relayOn);   // optional: what the device really has now
+  return true;                   // applied
 });
 ```
 
@@ -264,9 +349,65 @@ relay->onDesired([](JsonObject desired, JsonObject state) {
 
 A device without an `onDesired()` handler ignores desired states.
 
+## Use a device profile
+
+Instead of describing the device in the sketch, you can describe it once in the Console, as a [device profile](/devices/device-profiles). Publish the profile, download its Arduino header, and use the constants in it. The board then sends only the profile's number, version and hash when it connects. This works in both versions.
+
+This is the library's `ProfileRelayButton` example, shortened. It uses the platform profile `platform.relay_button`:
+
+```cpp
+#include <AgentRuntimeEdgeLite.h>          // or <AgentRuntimeEdge.h>
+#include "relay_button_profile.h"          // downloaded from the published profile
+
+namespace P = RelayButton::Relay1;
+AgentRuntimeEdge edge;
+
+bool setRelay(const EdgeArgs& args, EdgeResult& result) {
+  bool on = args.getBool(P::SetRelay::On);
+  digitalWrite(RELAY_PIN, on ? HIGH : LOW);
+  result.set(P::SetRelay::Result::Relay, on);
+  return true;
+}
+
+void setup() {
+  // ... connect to Wi-Fi ...
+  edge.useProfile(RelayButton::kProfile);
+  edge.onCommand(P::index, P::SetRelay::id, setRelay);
+  edge.begin(EDGE_KEY);
+}
+
+void loop() {
+  edge.loop();
+  // when the button is pressed:
+  //   EdgeFields<16> p;
+  //   p.set(P::ButtonPressed::Count, ++presses);
+  //   edge.emit(P::index, P::ButtonPressed::id, p);
+  // when the relay changes:
+  //   EdgeFields<16> s;
+  //   s.set(P::State::Relay, relayOn);
+  //   edge.report(P::index, s);
+}
+```
+
+With a profile, read and set an enum by its number with `getEnum` and `setEnum` (the header has a constant for each value), and bytes with `getBytes` and `setBytes`.
+
+**Fields inside an object** go by the constants in the header too, not by their names. For a command `configure` with an object `limits`:
+
+```cpp
+namespace C = Heater::Boiler::Configure;              // from the downloaded header
+EdgeArgs limits = args.object(C::Limits);
+int low = limits.getInt(C::LimitsFields::Low);        // limits.getInt("low") finds nothing
+```
+
+**New enum values.** If you later publish a version of the profile with one more enum value, boards with the older header refuse a command that uses it, with `invalid_args`, and your handler does not run. There is one exception: for an enum inside an object, Lite gives your handler the new number, so check it there.
+
+**Headers from before 0.5.0.** If your profile has `enum`, `object` or `array` fields, download its header again before you build with the full version. With an old header the board prints `invalid_capabilities` and `profile_header_outdated`, and does not connect. Lite works with the old header.
+
+Put the library's `#include` line above the header's, as in the example. With Lite the program is then a little smaller.
+
 ## Many boards: provisioning
 
-To set up a batch of boards with one firmware image, create a [provisioning key](/devices/provisioning) in the Console and call `beginProvisioned()` instead of `begin()`:
+This needs the full version. To set up a batch of boards with one firmware image, create a [provisioning key](/devices/provisioning) in the Console and call `beginProvisioned()` instead of `begin()`:
 
 ```cpp
 #define PROVISIONING_KEY "arp_…"           // the same in every board of the batch
@@ -294,7 +435,7 @@ NVS is plain flash: someone holding the board can read the secret. For productio
 
 ## Storage for the journal and the outbox
 
-On ESP32 the library keeps its command journal and persistent events in NVS, in their own namespaces, with no setup: 8 journal slots and 16 persistent events. A board without persistent storage has no journal, so its journaled commands are unavailable, and keeps events in RAM only.
+This section is about the full version. On ESP32 the library keeps its command journal and persistent events in NVS, in their own namespaces, with no setup: 8 journal slots and 16 persistent events. A board without persistent storage has no journal, so its journaled commands are unavailable, and keeps events in RAM only.
 
 | Call | What it does |
 |------|-------------|
@@ -312,6 +453,7 @@ Flash wears out, so writes have a budget: see [Flash wear](/devices/reliability#
 |-------|-------|
 | One message (frame) in either direction | 64 KB |
 | Messages the board can receive (commands) | 15 KB on ESP32 and Pico. The WebSocket library drops larger frames, and the connection with them. Keep command arguments small. |
+| Messages a board with the Lite version can receive | 1 KB on an ESP8266, 4 KB on a Pico W, 8 KB on an ESP32, unless you change the [Lite sizes](#lite-sizes) |
 | Messages a Pico W or Pico 2 W can send | 16 KB, unless you change `EDGE_MAX_FRAME_BYTES` |
 | Events | 10 per second for each endpoint, bursts up to 50. Events replayed after a reconnect: 20 per second, bursts up to 50. |
 | State reports | 1 per second for each device |
@@ -346,132 +488,91 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 | `edge.stopped()` | `true` after the endpoint was revoked, or when the declarations are invalid |
 | `edge.lastError()` | Why the last call failed |
 
+`cb` gets an `EdgeStatus` and a text, which is empty when there is nothing to add:
+
+```cpp
+edge.onStatus([](EdgeStatus status, const char* detail) {
+  Serial.printf("edge: %s %s\n", edgeStatusName(status), detail);
+});
+```
+
 ## API summary
+
+The calls are the same in both versions. A call marked **full** does not compile with Lite.
 
 | Call | Purpose |
 |------|---------|
 | `edge.begin(key, host = "router.agentruntime.io", port = 443, path = "/v1/edge/connect")` | Start. The connection opens from `loop()`. |
 | `edge.device(key, name)` | Declare a device; returns an `EdgeResource&` |
 | `r.command(name, inputSchema, actionClass, handler, description = nullptr, options = {})` | Declare a command, with an optional [delivery policy](/devices/reliability#declare-a-policy) |
-| `r.event(name, payloadSchema = {"type":"object"}, description = nullptr, options = {})` | Declare an event, with optional [durability](/devices/events#durability) |
-| `r.state(stateSchema)`, `r.stateHistory(history)` | Declare the state schema, and whether to keep a [state history](/devices/events#state-history) |
-| `r.emit(event, payload, key = nullptr)`, `r.emitJson(event, json, key)` | Record an event; returns an `EdgeEmit` |
-| `r.report(state)`, `r.reportJson(json)` | Report the current state |
+| `r.event(name, payloadSchema = {"type":"object"}, description = nullptr, options = {})` | Declare an event. **Full:** optional [durability](/devices/events#durability) |
+| `r.state(stateSchema)`, `r.stateHistory(history)` | Declare the state schema. **Full:** keep a [state history](/devices/events#state-history) |
+| `r.emit(event)`, `r.emit(event, fields)`, `r.emit(event, fields, key)` | Record an event; returns an `EdgeEmit`. **Full:** your own key |
+| `r.report(fields)` | Report the current state |
 | `r.onDesired(handler)` | Apply the [desired state](#desired-state) |
+| `edge.useProfile(profile)`, `edge.onCommand(…)`, `edge.emit(…)`, `edge.report(…)`, `edge.onDesired(…)` | Use a [device profile](#use-a-device-profile), with the numbers from its header |
 | `edge.loop()` | Call often from `loop()` |
-| `edge.ready()`, `edge.stopped()`, `edge.accepted(device, command)`, `edge.pending(device, command)`, `edge.unavailable(device, command)` | Connection and approval state |
-| `edge.onInterrupted(resolver)` | Settle [interrupted commands](#interrupted-commands) after a restart |
+| `edge.ready()`, `edge.stopped()`, `edge.accepted(device, command)`, `edge.pending(device, command)`, `edge.unavailable(device, command)` | Connection and approval state. **Full:** `pending` and `unavailable` |
+| `edge.onInterrupted(resolver)` | **Full:** settle [interrupted commands](#interrupted-commands) after a restart |
 | `edge.idle()`, `edge.sleep(seconds)` | Sleepy boards: nothing left to send, and tell AgentRuntime the board sleeps. See [Sleepy devices](/devices/mqtt#sleepy-devices). |
-| `edge.useStore(store)`, `edge.setJournalSlots(n)`, `edge.setOutboxCapacity(…)`, `edge.wipeDurableStore()` | [Storage for the journal and the outbox](#storage-for-the-journal-and-the-outbox) |
+| `edge.useStore(store)`, `edge.setJournalSlots(n)`, `edge.setOutboxCapacity(…)`, `edge.wipeDurableStore()` | **Full:** [storage for the journal and the outbox](#storage-for-the-journal-and-the-outbox) |
 | `edge.onStatus(cb)`, `edge.setLogger(fn)`, `edge.lastError()` | Diagnostics |
 | `edge.setKey(key)`, `edge.setFirmwareVersion(fw)`, `edge.end()` | Change the secret, report a firmware version, disconnect |
-| `edge.beginProvisioned(provisioningKey, host, port)` | Start with the stored secret, or get one with a [provisioning key](#many-boards-provisioning) (ESP32) |
-| `edge.hasKey()`, `edge.enrollmentPending()`, `edge.forgetStoredKey()` | Provisioning state, and factory reset |
+| `edge.beginProvisioned(provisioningKey, host, port)` | **Full:** start with the stored secret, or get one with a [provisioning key](#many-boards-provisioning) (ESP32) |
+| `edge.hasKey()`, `edge.enrollmentPending()`, `edge.forgetStoredKey()` | **Full:** provisioning state, and factory reset |
 
 ## Lite build
 
-<Note>
-  The Lite build is in edge-arduino **0.4.0**.
-</Note>
+Lite is the small version of the library, for boards such as the ESP8266. [Choose full or Lite](#choose-full-or-lite) says what it leaves out. This is how it stays small:
 
-`#include <AgentRuntimeEdgeLite.h>` instead of `AgentRuntimeEdge.h` gives the Lite build for small boards such as the ESP8266, the Pico W and the ESP32. It speaks the [compact binary protocol](/devices/compact-protocol) and does not use ArduinoJson: a sketch that includes only this header compiles and links no JSON code. It is header-only.
+- It sends and reads the [compact binary protocol](/devices/compact-protocol), not JSON, so your program does not contain the ArduinoJson library.
+- It sets its own memory aside once, at the start. Its own code asks for no more memory after `edge.begin()`. The WebSocket library below it still takes a piece of memory for each message it receives, and gives it back afterwards.
 
-Lite has the commands, events and state of the full build, the device-driven [heartbeat](/devices/compact-protocol#heartbeat), command dedupe and recheck answers, desired state, and events that are kept in RAM until AgentRuntime confirms them. Command handlers and events are written with the types shown below, not with the `JsonObject` and `JsonDocument` of the full build. [Choose full or Lite](#choose-full-or-lite) compares the two.
+### Lite sizes
 
-### Profile mode
-
-Publish a [device profile](/devices/device-profiles), download its Arduino header, and use the generated constants. The board sends only the profile's number, version and hash. This is the example `LiteRelayButton`, which uses the platform profile `platform.relay_button`:
+Lite has a fixed amount of room for everything. The defaults fit most sketches. To change one, put a `#define` line **before** the `#include`:
 
 ```cpp
+#define EDGE_LITE_RESULT_BYTES 256         // room for larger results
 #include <AgentRuntimeEdgeLite.h>
-#include "relay_button_profile.h"          // generated from the published profile
-
-namespace P = RelayButton::Relay1;
-AgentRuntimeEdgeLite edge;
-
-bool setRelay(const EdgeArgs& args, EdgeResult& result) {
-  bool on = args.getBool(P::SetRelay::On);
-  digitalWrite(RELAY_PIN, on ? HIGH : LOW);
-  result.set(P::SetRelay::Result::Relay, on);
-  return true;
-}
-
-void setup() {
-  // ... connect to Wi-Fi ...
-  edge.useProfile(RelayButton::kProfile);
-  edge.onCommand(P::index, P::SetRelay::id, setRelay);
-  edge.begin(EDGE_KEY);
-}
-
-void loop() {
-  edge.loop();
-  // when the button is pressed:
-  //   EdgeFields<8> p;
-  //   p.set(P::ButtonPressed::Count, ++presses);
-  //   edge.emit(P::index, P::ButtonPressed::id, p);
-  // when the relay changes:
-  //   EdgeFields<8> s;
-  //   s.set(P::State::Relay, relayOn);
-  //   edge.report(P::index, s);
-}
 ```
-
-### Dynamic mode
-
-Describe the device in the sketch with JSON Schema strings, as in the full build. Values travel as binary maps with text keys, and the platform builds a draft profile from the description. Use **Save as profile** in the Console to turn it into a profile. This is the example `LiteDynamicRelay`:
-
-```cpp
-#include <AgentRuntimeEdgeLite.h>
-
-AgentRuntimeEdgeLite edge;
-EdgeLiteResource* relay;
-
-void setup() {
-  // ... connect to Wi-Fi ...
-  relay = &edge.device("relay1", "Living room switch");
-  relay->command("set_relay",
-                 R"({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"],"additionalProperties":false})",
-                 "undoable", [](const EdgeArgs& args, EdgeResult& result) {
-                   bool on = args.getBool("on");
-                   digitalWrite(RELAY_PIN, on ? HIGH : LOW);
-                   result.set("relay", on);
-                   return true;
-                 });
-  relay->event("button_pressed", R"({"type":"object","properties":{"count":{"type":"integer"}}})");
-  relay->state(R"({"type":"object","properties":{"relay":{"type":"boolean"}}})");
-  edge.begin(EDGE_KEY);
-}
-```
-
-### What Lite does not have
-
-- A persistent command journal and a persistent event outbox. Events are kept in RAM. A command that the platform tracks in a journal is refused with `journal_required` and never runs, so use it only for [commands that do not need a journal](/devices/reliability#commands-that-need-a-journal).
-- Over-the-air updates, MQTT, provisioning with a provisioning key, and key rotation.
-
-Use the full build when you need any of these.
-
-### Sizes
-
-Set sizes at compile time with `#define` lines before the `#include`. The main ones:
 
 | Define | What it sets |
 |--------|--------------|
-| `EDGE_LITE_MAX_RESOURCES`, `EDGE_LITE_MAX_COMMANDS`, `EDGE_LITE_MAX_EVENTS` | How many resources, commands and events the sketch declares |
+| `EDGE_LITE_MAX_RESOURCES`, `EDGE_LITE_MAX_COMMANDS`, `EDGE_LITE_MAX_EVENTS` | How many devices, commands and events the sketch declares |
 | `EDGE_LITE_MAX_RX` | The largest message the board accepts (1,024 bytes on an ESP8266, 4,096 on a Pico W, 8,192 on an ESP32 by default) |
-| `EDGE_LITE_TX` | The send buffer |
-| `EDGE_LITE_OUTBOX_RECORDS`, `EDGE_LITE_RECORD_BYTES` | The RAM outbox for events |
-| `EDGE_LITE_ANSWERS`, `EDGE_LITE_RESULT_INLINE` | How many command answers are remembered for dedupe and recheck |
-| `EDGE_LITE_STATE_BYTES` | The latest state kept per resource |
-| `EDGE_LITE_HEARTBEAT_S` | The heartbeat you ask for (0 is the platform default of 120 seconds) |
+| `EDGE_LITE_TX` | The largest message the board sends (768 bytes by default). The description of your devices must fit in it. |
+| `EDGE_LITE_RESULT_BYTES` | The room for a command's result (96 bytes by default) |
+| `EDGE_LITE_OUTBOX_RECORDS`, `EDGE_LITE_RECORD_BYTES` | How many events wait for confirmation (16), and how large one can be (48 bytes) |
+| `EDGE_LITE_ANSWERS`, `EDGE_LITE_RESULT_INLINE` | How many answers the board remembers for repeated commands, and how large one can be |
+| `EDGE_LITE_STATE_BYTES` | The largest state of a device (48 bytes) |
 | `EDGE_LOG_LEVEL` | How much the library logs |
 
-Every file of the sketch must see the same values.
-
-Sizes: see the README of the release.
+If your sketch has more than one file, put the same lines in each. A sketch with different sizes in two files does not build.
 
 ### ESP32 partition scheme
 
-The ESP32 sketches in the library, including those that use the full build, are meant for the **Minimal SPIFFS** partition scheme (1.9 MB app with OTA, 128 KB SPIFFS). In the Arduino IDE choose it under **Tools**, **Partition Scheme**. With arduino-cli use `--fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs`, and with PlatformIO set `board_build.partitions = min_spiffs.csv`. The default scheme leaves too little room for the ESP32-C3 build of the simplest example.
+With the full version, choose the **Minimal SPIFFS** partition scheme (1.9 MB app with OTA, 128 KB SPIFFS) for an ESP32. In the Arduino IDE it is under **Tools**, **Partition Scheme**. With arduino-cli use `--fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs`, and with PlatformIO set `board_build.partitions = min_spiffs.csv`. The default scheme leaves almost no room for your own code, and the full version does not fit it on an ESP32-C3. Lite fits the default scheme on both.
+
+## Update an older sketch
+
+In 0.5.0, full and Lite use the same names. Sketches for 0.4.x need these changes:
+
+| 0.4.x | 0.5.0 |
+|---|---|
+| `[](JsonObject args, JsonObject result) { … }` | `[](const EdgeArgs& args, EdgeResult& result) { … }` |
+| `args["on"]` | `args.getBool("on")` (or `getInt`, `getFloat`, `getString`) |
+| `result["relay"] = on;` | `result.set("relay", on);` |
+| `result["error"] = "jammed"; return false;` | `result.fail("jammed"); return false;` |
+| `JsonDocument p; p["count"] = 3; r.emit("pressed", p);` | `EdgeFields<32> p; p.set("count", 3); r.emit("pressed", p);` |
+| `r.emitJson(…)`, `r.reportJson(…)` | `r.emit(…)`, `r.report(…)` with `EdgeFields` |
+| `EdgeVerdict::done("{…}")`, `::failed("why")`, `::unknown()` | The handler gets an `EdgeResult& result` to fill, and returns `EdgeVerdict::Done`, `Failed` or `Unknown` |
+| Lite: `AgentRuntimeEdgeLite edge;` | `AgentRuntimeEdge edge;` |
+| Lite: `EdgeLiteResource* relay;` | `EdgeResource* relay;` |
+| Lite: `onStatus([](EdgeLiteStatus s, uint8_t code) { … })` | `onStatus([](EdgeStatus s, const char* detail) { … })` |
+| Lite: `EDGE_LITE_HEARTBEAT_S` | `edge.setHeartbeat(seconds)` |
+
+Nothing changes between the board and AgentRuntime, so boards that run 0.4.0 keep working and you can update them when it suits you.
 
 ## Test without a workspace
 
