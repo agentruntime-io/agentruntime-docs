@@ -13,7 +13,7 @@ button on the board ──► AgentRuntime ──► your workflow ──► set
 The board keeps one secure connection open, so a command reaches it as soon as a workflow sends it. The board does not poll.
 
 <Note>
-  This guide uses the Arduino library **AgentRuntimeEdge 0.4.0** and its [Lite build](/devices/arduino-library#lite-build), which is made for small boards. The sketch below is compiled for the NodeMCU with the ESP8266 core 3.1.2. The library has not yet been run on a physical ESP8266.
+  This guide uses the Arduino library **AgentRuntimeEdge 0.5.0** and its [Lite build](/devices/arduino-library#lite-build), which is made for small boards. The sketch below is compiled for the NodeMCU with the ESP8266 core 3.1.2. The library has not yet been run on a physical ESP8266.
 </Note>
 
 ## What you need
@@ -33,7 +33,7 @@ In the Arduino IDE:
 
 1. Open **File > Preferences** and add this address to **Additional boards manager URLs**: `https://arduino.esp8266.com/stable/package_esp8266com_index.json`
 2. Open **Boards Manager** and install **esp8266** 3.1.2.
-3. Open **Library Manager** and install **AgentRuntimeEdge** 0.4.0, with its dependencies.
+3. Open **Library Manager** and install **AgentRuntimeEdge** 0.5.0, with its dependencies.
 4. Under **Tools > Board**, choose **NodeMCU 1.0 (ESP-12E Module)**. It is also right for the LoLin NodeMCU V3. For a Wemos D1 mini, choose **LOLIN(WEMOS) D1 R2 & mini**.
 
 With `arduino-cli`:
@@ -44,7 +44,7 @@ arduino-cli config add board_manager.additional_urls https://arduino.esp8266.com
 arduino-cli core update-index
 arduino-cli core install esp8266:esp8266@3.1.2
 arduino-cli lib update-index
-arduino-cli lib install AgentRuntimeEdge@0.4.0
+arduino-cli lib install AgentRuntimeEdge@0.5.0
 ```
 
 If you already have an `arduino-cli` configuration file, skip `config init`.
@@ -83,8 +83,8 @@ Create a folder `button_light` with these two files. Add `secrets.h` to `.gitign
 const int LED = D4;      // the blue on-board LED; it is on when the pin is LOW
 const int BUTTON = D3;   // the FLASH button
 
-AgentRuntimeEdgeLite edge;
-EdgeLiteResource* board;
+AgentRuntimeEdge edge;
+EdgeResource* board;
 bool led = false;
 bool ledChanged = true;  // report the state once at start
 int presses = 0;
@@ -106,10 +106,8 @@ void setup() {
   while (WiFi.status() != WL_CONNECTED) delay(100);
   Serial.println("\nwifi: connected");
 
-  edge.onStatus([](EdgeLiteStatus s, uint8_t code) {
-    static const char* const names[] = {"connecting", "connected", "ready", "disconnected", "unauthorized",
-                                        "unavailable", "revoked", "invalid_capabilities", "profile_refused", "asleep"};
-    Serial.printf("edge: %s (code %u), free memory %u\n", names[(unsigned)s], code, ESP.getFreeHeap());
+  edge.onStatus([](EdgeStatus s, const char* detail) {
+    Serial.printf("edge: %s %s (free memory %u)\n", edgeStatusName(s), detail, ESP.getFreeHeap());
   });
 
   board = &edge.device("board1", "Desk NodeMCU");
@@ -204,14 +202,16 @@ More in [Use a device in a workflow](/devices/use-devices-in-workflows).
 
 ## Full or Lite: the two versions of the library
 
-The sketch above starts with `#include <AgentRuntimeEdgeLite.h>`. That line chooses the version of the library. Both versions come with the same install:
+The library comes in two versions, and you installed both. One line in your sketch chooses the version:
 
 | Line in your sketch | Version | Use it on an ESP8266 when |
 |---|---|---|
 | `#include <AgentRuntimeEdgeLite.h>` | **Lite**: small, made for boards like this one | You send commands, events and state. This is right for most projects: lights, relays, buttons, sensors. |
-| `#include <AgentRuntimeEdge.h>` | **Full**: more features, and a program that is about 94 KB bigger | Events must survive a power cut, or a command must never run twice even after one. The board then keeps them in its flash storage. |
+| `#include <AgentRuntimeEdge.h>` | **Full**: more features, and a program that is about 66 KB bigger | Events must survive a power cut, or a command must never run twice even after one. The board then keeps them in its flash storage. |
 
-The two are written a little differently, so start from the right example: `LiteRelayButton` for Lite, `ESP8266RelayButton` for full. [Choose full or Lite](/devices/arduino-library#choose-full-or-lite) compares every feature.
+The sketch above uses Lite. To try the full version, change that one line and upload again. The rest of the sketch stays the same.
+
+Keeping events and commands in flash storage also needs a few extra lines. The library's `ESP8266RelayButton` example has them. [Choose full or Lite](/devices/arduino-library#choose-full-or-lite) compares every feature.
 
 Over-the-air updates, MQTT and provisioning keys do not work on an ESP8266 with either version.
 
@@ -219,7 +219,7 @@ Over-the-air updates, MQTT and provisioning keys do not work on an ESP8266 with 
 
 A board has two kinds of memory:
 
-- **Flash** holds your program. It keeps its contents without power. There is about 1 MB for the program, and the sketch above uses 383 KB, so there is plenty left.
+- **Flash** holds your program. It keeps its contents without power. There is about 1 MB for the program, and the sketch above uses 386 KB, so there is plenty left.
 - **RAM** is the working space while the program runs. It is empty again after a restart. There is about 80 KB, and this is what runs out first.
 
 Roughly where the RAM goes:
@@ -235,8 +235,8 @@ The last two rows are estimates. They have not been measured on a board yet. The
 
 To stay within it:
 
-- **Use Lite.** The full version also takes and returns pieces of memory as it works, about 11 KB in total. On a small board this can leave the free memory split into pieces that are too small to use, and a board that runs for a long time can then crash. Lite sets aside its own space once, at the start. The network libraries below it still use a little memory for each message.
-- **Keep messages small.** Lite accepts messages of up to 1,024 bytes on an ESP8266, unless you change the [size settings](/devices/arduino-library#sizes).
+- **Use Lite.** The full version also takes and returns pieces of memory as it works, about 11 KB in total. On a small board this can leave the free memory split into pieces that are too small to use, and a board that runs for a long time can then crash. Lite sets aside its own space once, at the start. The WebSocket library below it still takes a piece of memory for each message, and gives it back afterwards.
+- **Keep messages small.** Lite accepts messages of up to 1,024 bytes on an ESP8266, unless you change the [size settings](/devices/arduino-library#lite-sizes).
 
 ## Use other pins
 
@@ -245,7 +245,7 @@ To stay within it:
 | Relay or other output | D1, D2, D5, D6, D7 | D3, D4 and D8 decide how the board starts. A relay on them can click, or stop the board from starting. |
 | Button to GND, with `INPUT_PULLUP` | D1, D2, D5, D6, D7 | D0 has no pull-up. D8 is pulled down. |
 
-The library's `LiteRelayButton` and `LiteDynamicRelay` examples use a relay on **D1** and a button on **D2**. Open them in the Arduino IDE under **File > Examples > AgentRuntimeEdge**.
+The library's `RelayButton` and `ProfileRelayButton` examples use a relay on **D1** and a button on **D2**. Open them in the Arduino IDE under **File > Examples > AgentRuntimeEdge**.
 
 ## When it does not work
 
@@ -263,7 +263,7 @@ The library's `LiteRelayButton` and `LiteDynamicRelay` examples use a relay on *
 
 ## Next steps
 
-- [Lite build reference](/devices/arduino-library#lite-build)
+- [The Arduino library](/devices/arduino-library): commands, events and state in full
 - [Device profiles](/devices/device-profiles): describe many identical boards once
 - [Use a device in a workflow](/devices/use-devices-in-workflows)
 - [Device compatibility and porting](/devices/compatibility-and-porting)
