@@ -50,7 +50,7 @@ The first endpoint also sets up the workspace's **Devices** MCP instance, which 
 
 ## 3. Write the sketch
 
-Keep the secret and Wi-Fi password in their own file, and add that file to `.gitignore`.
+Keep the secret and Wi-Fi password in their own file next to the sketch, and add that file to `.gitignore`. In the Arduino IDE, save the sketch first, then add the second file with **⋯ > New Tab** at the top right and name it `secrets.h`.
 
 `secrets.h`:
 
@@ -84,11 +84,12 @@ void setup() {
 
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (WiFi.status() != WL_CONNECTED) delay(100);
+  Serial.println("\nwifi: connected");
 
   edge.begin(EDGE_KEY);
   edge.setFirmwareVersion("blink-board-1.0");
   edge.onStatus([](EdgeStatus s, const char* detail) {
-    Serial.printf("edge: %s %s\n", edgeStatusName(s), detail);
+    Serial.printf("edge: %s %s (free memory %u)\n", edgeStatusName(s), detail, (unsigned)ESP.getFreeHeap());
   });
 
   board = &edge.device("board1", "Desk ESP32");
@@ -143,9 +144,9 @@ arduino-cli upload  --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs -p <port
 arduino-cli monitor -p <port> -c baudrate=115200
 ```
 
-`arduino-cli board list` shows the port. In the Arduino IDE, choose **Tools > Partition Scheme > Minimal SPIFFS** first.
+`arduino-cli board list` shows the port. In the Arduino IDE, choose **Tools > Partition Scheme > Minimal SPIFFS** first, click **Upload**, then open the Serial Monitor and set it to **115200 baud**.
 
-**What you should see:** the serial monitor prints `edge: connecting`, `edge: connected` and then `edge: ready`. In the Console the endpoint shows **Online**, with the device **Desk ESP32**, the command `set_led` and the event `button_pressed`.
+**What you should see:** the serial monitor prints `wifi: connected`, then `edge: connecting`, `edge: connected` and `edge: ready`, each with the free memory in bytes. `edge: ready` means the board is online. In the Console the endpoint shows **Online**, with the device **Desk ESP32**, the command `set_led` and the event `button_pressed`.
 
 ## Rules for good firmware
 
@@ -225,10 +226,12 @@ The library's `RelayButton` example includes a Wokwi project.
 
 | What you see | Cause and fix |
 |--------------|---------------|
-| No `edge:` lines at all | Wi-Fi never connected: check the name and password, and that the network has 2.4 GHz |
+| The sketch does not compile, and the errors name `EdgeArgs`, `EdgeResult` or `EdgeFields` | An older library is installed. Install **AgentRuntimeEdge** 0.5.0. A board that already runs 0.4.0 keeps working. |
+| Nothing, or unreadable characters | Set the serial monitor to 115200 baud and press the board's reset button |
+| `wifi: connected` never appears | Check the Wi-Fi name and password, and that the network has 2.4 GHz |
 | `edge: unauthorized` | The secret is wrong, was rotated, or the endpoint was revoked. Rotate it in the Console and flash the new one. |
 | `edge: unavailable` | AgentRuntime could not check the secret just now. The board tries again on its own. |
-| `edge: invalid_capabilities` | A name or schema breaks the rules; `edge.lastError()` says which. The board does not connect until you fix it. |
+| `edge: invalid_capabilities` | A name or schema breaks the rules; the text after it says which. The board does not connect until you fix it. |
 | `edge: connected`, but never `edge: ready`, then reconnects | The board may run a library older than 0.2.0, which AgentRuntime no longer accepts. Update the library and flash again. |
 | The board goes offline and online about every 90 seconds | It runs library 0.2.0 or 0.3.0. Update to 0.5.0 and flash again. |
 | Online and offline, over and over | Two boards use the same secret. Give each board its own endpoint. |

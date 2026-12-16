@@ -84,6 +84,7 @@ EdgeResource* relay;
 bool relayOn = false, reportedOn = true;
 
 void setup() {
+  Serial.begin(115200);
   pinMode(RELAY_PIN, OUTPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -91,6 +92,9 @@ void setup() {
 
   edge.begin(EDGE_KEY);                 // router.agentruntime.io:443 over TLS
   edge.setFirmwareVersion("relay-button-1.0");
+  edge.onStatus([](EdgeStatus s, const char* detail) {
+    Serial.printf("edge: %s %s (free memory %u)\n", edgeStatusName(s), detail, (unsigned)ESP.getFreeHeap());
+  });
   relay = &edge.device("relay1", "Living room switch");
   relay->command("set_relay",
       R"({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"],"additionalProperties":false})",
@@ -123,7 +127,7 @@ void loop() {
 }
 ```
 
-Upload it, open the Serial Monitor, and check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
+Upload it and open the Serial Monitor at 115200 baud. When it prints `edge: ready`, the board is online. Then check the endpoint on the **Devices** page: it turns **Online** and lists **Living room switch** with the command `set_relay` and the event `button_pressed`.
 
 The library's `RelayButton` example also includes a [Wokwi](https://wokwi.com) project (`diagram.json` and `wokwi.toml`), so you can try it in the simulator without a board. Wokwi's Wi-Fi network is `Wokwi-GUEST` with no password. The project has not been run in Wokwi yet.
 
@@ -385,7 +389,21 @@ void loop() {
 }
 ```
 
-With a profile, read and set an enum by its number with `getEnum` and `setEnum` (the header has a constant for each value), and bytes with `getBytes` and `setBytes`. The full version cannot use a profile with `enum`, `object` or `array` fields yet: the board reports `InvalidCapabilities` with `profile_header_outdated` and does not connect. Use Lite for such a profile.
+With a profile, read and set an enum by its number with `getEnum` and `setEnum` (the header has a constant for each value), and bytes with `getBytes` and `setBytes`.
+
+**Fields inside an object** go by the constants in the header too, not by their names. For a command `configure` with an object `limits`:
+
+```cpp
+namespace C = Heater::Boiler::Configure;              // from the downloaded header
+EdgeArgs limits = args.object(C::Limits);
+int low = limits.getInt(C::LimitsFields::Low);        // limits.getInt("low") finds nothing
+```
+
+**New enum values.** If you later publish a version of the profile with one more enum value, boards with the older header refuse a command that uses it, with `invalid_args`, and your handler does not run. There is one exception: for an enum inside an object, Lite gives your handler the new number, so check it there.
+
+**Headers from before 0.5.0.** If your profile has `enum`, `object` or `array` fields, download its header again before you build with the full version. With an old header the board prints `invalid_capabilities` and `profile_header_outdated`, and does not connect. Lite works with the old header.
+
+Put the library's `#include` line above the header's, as in the example. With Lite the program is then a little smaller.
 
 ## Many boards: provisioning
 

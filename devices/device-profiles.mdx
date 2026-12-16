@@ -99,7 +99,7 @@ agentruntime edge profile code acme.relay_button@3 --lang arduino > relay_button
 agentruntime edge profile code acme.relay_button@3 --lang micropython > relay_button_profile.py
 ```
 
-Use the header with the Arduino library, in the full or the Lite version: see [Use a device profile](/devices/arduino-library#use-a-device-profile). The full version cannot use a profile with `enum`, `object` or `array` fields yet: the board reports `InvalidCapabilities` with `profile_header_outdated` and does not connect. Use Lite for such a profile. The MicroPython module is for edge-micropython 0.3.0.
+Use the header with the Arduino library, in the full or the Lite version: see [Use a device profile](/devices/arduino-library#use-a-device-profile). If the profile has `enum`, `object` or `array` fields and you downloaded the header before version 0.5.0 of the library, download it again: the full version needs the new one. The MicroPython module is for edge-micropython 0.3.0.
 
 ## Pin an expected profile on an endpoint
 
