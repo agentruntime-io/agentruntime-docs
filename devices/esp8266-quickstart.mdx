@@ -202,16 +202,41 @@ Find the `device_id` with the tool `devices_list`. Now press the button: the lig
 
 More in [Use a device in a workflow](/devices/use-devices-in-workflows).
 
+## Full or Lite: the two versions of the library
+
+The sketch above starts with `#include <AgentRuntimeEdgeLite.h>`. That line chooses the version of the library. Both versions come with the same install:
+
+| Line in your sketch | Version | Use it on an ESP8266 when |
+|---|---|---|
+| `#include <AgentRuntimeEdgeLite.h>` | **Lite**: small, made for boards like this one | You send commands, events and state. This is right for most projects: lights, relays, buttons, sensors. |
+| `#include <AgentRuntimeEdge.h>` | **Full**: more features, and a program that is about 94 KB bigger | Events must survive a power cut, or a command must never run twice even after one. The board then keeps them in its flash storage. |
+
+The two are written a little differently, so start from the right example: `LiteRelayButton` for Lite, `ESP8266RelayButton` for full. [Choose full or Lite](/devices/arduino-library#choose-full-or-lite) compares every feature.
+
+Over-the-air updates, MQTT and provisioning keys do not work on an ESP8266 with either version.
+
 ## Memory on an ESP8266
 
-The ESP8266 has about 80 KB of RAM, and the secure connection needs a good part of it. The sketch above uses 36.7 KB of RAM and 383 KB of flash before it connects.
+A board has two kinds of memory:
 
-- **Use the Lite build.** The full build (`AgentRuntimeEdge.h`) also runs, but it is about 94 KB larger in flash and allocates memory while it runs.
-- **Keep messages small.** With the default settings, Lite accepts messages of up to 1,024 bytes on an ESP8266.
-- **Watch the free memory** that the sketch prints with every status line, especially after `ready`.
-- **Use the full build when you need a journal or saved events.** Lite keeps events in RAM, so a restart loses events that were not sent yet. The library's `ESP8266RelayButton` example uses the full build and keeps them in flash. See [Reliability](/devices/reliability).
+- **Flash** holds your program. It keeps its contents without power. There is about 1 MB for the program, and the sketch above uses 383 KB, so there is plenty left.
+- **RAM** is the working space while the program runs. It is empty again after a restart. There is about 80 KB, and this is what runs out first.
 
-Over-the-air updates, MQTT and provisioning keys are not available on an ESP8266.
+Roughly where the RAM goes:
+
+| | RAM |
+|---|---|
+| In total | about 80 KB |
+| Used by Wi-Fi, the library and the sketch above, from the start | 37 KB |
+| Used by the encrypted connection | about 22 KB |
+| **Left for your own code** | **about 20 KB** |
+
+The last two rows are estimates. They have not been measured on a board yet. The sketch prints the free memory with every status line, so you can see the real number after `edge: ready`.
+
+To stay within it:
+
+- **Use Lite.** The full version also takes and returns pieces of memory as it works, about 11 KB in total. On a small board this can leave the free memory split into pieces that are too small to use, and a board that runs for a long time can then crash. Lite sets aside its own space once, at the start. The network libraries below it still use a little memory for each message.
+- **Keep messages small.** Lite accepts messages of up to 1,024 bytes on an ESP8266, unless you change the [size settings](/devices/arduino-library#sizes).
 
 ## Use other pins
 
