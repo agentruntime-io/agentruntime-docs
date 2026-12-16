@@ -36,6 +36,27 @@ New to the library? [Get started with an ESP32](/devices/esp32-quickstart) or [w
 
 The library's examples then appear under **File > Examples > AgentRuntimeEdge**.
 
+## Choose full or Lite
+
+The library comes in two versions. You install both at once, and choose one with the first lines of your sketch. Use one of them in a sketch, not both.
+
+| | Full | Lite |
+|---|---|---|
+| Line in your sketch | `#include <AgentRuntimeEdge.h>` | `#include <AgentRuntimeEdgeLite.h>` |
+| Made for | Boards with more memory, such as the ESP32 | Small boards, such as the ESP8266. It also runs on the ESP32 and the Pico W. |
+| Commands, events, state, reconnecting | Yes | Yes |
+| Events kept while the board is offline | Yes | Yes, until the board restarts |
+| Events kept through a restart or power cut | Yes, with [storage](#storage-for-the-journal-and-the-outbox) | No |
+| Commands that [need a journal](/devices/reliability#commands-that-need-a-journal) | Yes, with storage | No, they are refused |
+| Over-the-air updates, MQTT, [provisioning keys](/devices/provisioning) | On an ESP32 | No |
+| Messages | JSON text | [Compact binary](/devices/compact-protocol), several times smaller |
+| Program size on an ESP8266 | 482 KB | 384 KB |
+| Examples | `RelayButton`, `ESP8266RelayButton`, `PicoWRelayButton` | `LiteRelayButton`, `LiteDynamicRelay` |
+
+**Not sure?** Use Lite on an ESP8266, and full on an ESP32.
+
+The two versions look alike, but you write command handlers and events a little differently. To move a sketch from one to the other, change the `#include` and those parts. This page describes the full version. [Lite build](#lite-build) shows the same for Lite.
+
 ## A complete example
 
 This sketch is a relay that workflows can switch, and a button whose presses start workflows. It is the library's `RelayButton` example, shortened.
@@ -123,7 +144,7 @@ The library also runs on ESP8266 boards (ESP-12E/F modules such as the NodeMCU a
 1. Install the ESP8266 core: add `https://arduino.esp8266.com/stable/package_esp8266com_index.json` to the board manager URLs and install **esp8266** 3.1.2. With `arduino-cli`: `arduino-cli core install esp8266:esp8266@3.1.2`.
 2. Choose **NodeMCU 1.0 (ESP-12E Module)** (also right for the LoLin NodeMCU V3) or **LOLIN(WEMOS) D1 R2 & mini**, and keep the default Flash Size (4 MB with a 2 MB file system: the example keeps its journal and saved events there). NodeMCU boards with a CH340 USB chip need its driver on Windows and older macOS.
 3. Start with [Get started with an ESP8266](/devices/esp8266-quickstart), or open an example:
-   - `LiteRelayButton` and `LiteDynamicRelay` use the [Lite build](#lite-build). Use it for most ESP8266 projects: it needs about 94 KB less flash and does not allocate memory while it runs.
+   - `LiteRelayButton` and `LiteDynamicRelay` use the [Lite build](#lite-build). Use it for most ESP8266 projects: the program is about 94 KB smaller, and more memory stays free while it runs. See [Choose full or Lite](#choose-full-or-lite).
    - `ESP8266RelayButton` uses the full build. Use it when the board needs a journal or must keep events through a restart.
 
 The ESP8266 has about 80 KB of RAM. A sketch gets about 40 KB of heap after Wi-Fi, and the TLS connection to AgentRuntime takes about half of that, so keep commands, events and schemas small. What differs from an ESP32 in the full build:
@@ -359,7 +380,7 @@ Events over the limit are refused with `rate_limited`; the library already keeps
 
 `#include <AgentRuntimeEdgeLite.h>` instead of `AgentRuntimeEdge.h` gives the Lite build for small boards such as the ESP8266, the Pico W and the ESP32. It speaks the [compact binary protocol](/devices/compact-protocol) and does not use ArduinoJson: a sketch that includes only this header compiles and links no JSON code. It is header-only.
 
-Lite has the commands, events and state of the full build, the device-driven [heartbeat](/devices/compact-protocol#heartbeat), command dedupe and recheck answers, desired state, and events that are kept in RAM until AgentRuntime confirms them. A sketch moves between the two builds by changing the include, with the typed API shown below.
+Lite has the commands, events and state of the full build, the device-driven [heartbeat](/devices/compact-protocol#heartbeat), command dedupe and recheck answers, desired state, and events that are kept in RAM until AgentRuntime confirms them. Command handlers and events are written with the types shown below, not with the `JsonObject` and `JsonDocument` of the full build. [Choose full or Lite](#choose-full-or-lite) compares the two.
 
 ### Profile mode
 
