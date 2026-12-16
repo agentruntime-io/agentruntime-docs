@@ -62,7 +62,7 @@ If you already have an `arduino-cli` configuration file, skip `config init`.
 
 ## 3. Write the sketch
 
-Create a folder `button_light` with these two files. Add `secrets.h` to `.gitignore`.
+Create a folder `button_light` with these two files. Add `secrets.h` to `.gitignore`. In the Arduino IDE, save the sketch first, then add the second file with **⋯ > New Tab** at the top right and name it `secrets.h`.
 
 `secrets.h`:
 
@@ -159,9 +159,11 @@ arduino-cli upload  --fqbn esp8266:esp8266:nodemcuv2 -p <port> button_light
 arduino-cli monitor -p <port> -c baudrate=115200
 ```
 
+In the Arduino IDE, click **Upload**, then open the Serial Monitor and set it to **115200 baud**.
+
 For a Wemos D1 mini use `--fqbn esp8266:esp8266:d1_mini`. It has no FLASH button: connect a push button between **D3** and **GND**.
 
-**What you should see:** the serial monitor prints `wifi: connected`, then `edge: connecting`, `edge: connected` and `edge: ready`. In the Console the endpoint shows **Online**, with the device **Desk NodeMCU**, the command `set_led` and the event `button_pressed`.
+**What you should see:** the serial monitor prints `wifi: connected`, then `edge: connecting`, `edge: connected` and `edge: ready`, each with the free memory in bytes. `edge: ready` means the board is online. In the Console the endpoint shows **Online**, with the device **Desk NodeMCU**, the command `set_led` and the event `button_pressed`.
 
 <Tip>
   Don't hold the FLASH button while the board starts or resets. The ESP8266 then waits for new firmware and your sketch does not run.
