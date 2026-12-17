@@ -185,8 +185,19 @@ Save the workflow. With **Runs** set to **Draft**, incoming messages run its **d
 7. Ask *What sizes do you have?* If the assistant offers sizes, they arrive as buttons under its reply. Tap one: the run shows your pick as the next message, and the conversation shows the options under the question.
 8. To test **Hand back to the agent**, hand off again, then write *I don't need a person after all* from the phone. On the task, click **Hand back to the agent**. Nothing is sent from you, the run shows *A team member handed the conversation back*, and the assistant answers the message that arrived while the task was open. (**Don't reply** would have closed the task and left that message unanswered.)
 9. To test the timeout, hand off again and leave the task alone. After 15 minutes the run shows *No reply in time; the conversation is handed back*, and the assistant answers the waiting messages.
+10. If you added [a check for customers who don't need a person](#let-a-customer-leave-the-queue), hand off again and write *I don't need a person after all*. A moment later the task closes by itself, the run shows *Checked: the customer no longer needs a person* and *The contact no longer needs a person; the conversation is handed back*, and the assistant answers. You don't get the automatic *A member of our team will reply shortly* for that message.
 
 All of this is one run. After 30 minutes without messages it closes as **Success**, and the next message starts a new session.
+
+## Let a customer leave the queue
+
+While **Staff reply** is open, every message from the customer goes to staff and gets the automatic replies. A customer who writes *I don't need a person* or taps one of the assistant's booking buttons would wait for the 15-minute timeout. Add a check so the assistant takes over as soon as the customer no longer needs a person:
+
+1. Open **Staff reply**. Under **Check each new message while the task waits (optional)**, click **Add a check step**. This adds an LLM step named **Leave check** with starting instructions, and picks it.
+2. Open the **Leave check** step and choose a small, fast model. Leave it unconnected to the other steps. Edit the instructions if your customers need different wording: the step answers `{"hand_back": true}` when the customer clearly no longer needs a person and `{"hand_back": false}` otherwise.
+3. Save the workflow. Saving checks that the step is an LLM or Lua step and that nothing runs after it.
+
+Each message from the customer during a hand-off is judged together with the recent ones. When the answer is a clear yes, the task closes, nothing is sent from staff, and the assistant answers the waiting messages. In every other case (no, not sure, an error, a timeout) the chat stays with staff and the automatic replies go out as before. Because the check is an LLM step, each message it judges is billed like any LLM step, so keep the model small. To use fixed words instead of a model, make the check a **Lua** step: see [Let the contact leave the hand-off](/workflows/conversation-sessions#let-the-contact-leave-the-hand-off) for the fields it can read and a script to start from.
 
 ## What WhatsApp messages look like in the workflow
 
@@ -380,7 +391,8 @@ Replace the instance id, agent id, and step ids with your own:
 | The customer receives the agent's internal summary | Set **Reply field** to `reply` on the assistant step. |
 | A back-office agent messages the customer | Turn on **Talks in the conversation** only on customer-facing agents. With none turned on, every agent answers. |
 | A waiting customer hears nothing for a long time | Add **Replies while nobody has answered**, and set a timeout with **Hand the conversation back**. Staff can end the wait early with **Hand back to the agent**. |
-| The customer said they don't need a person, but only the automatic replies came | While a task is open every message goes to staff. Click **Hand back to the agent** on the task so the assistant answers. The button shows when the hand-off step has a step to give the conversation back to (by default, the step that handed off). |
+| The customer said they don't need a person, but only the automatic replies came | While a task is open every message goes to staff. Click **Hand back to the agent** on the task so the assistant answers, or add a [check](#let-a-customer-leave-the-queue) so the workflow does it. The button shows when the hand-off step has a step to give the conversation back to (by default, the step that handed off). |
+| The check never hands the chat back | Open the run: each message shows a *Checked: …* line with the check's answer and reason. The step must answer JSON with `hand_back` set to `true` or `false`, and a model that adds other text or a Lua script that returns something else is treated as "stays with staff". |
 | A staff file shows *not sent* | Set **Files → File send tool** to `whatsapp_send_media` in the Sessions tab. |
 | A file shows *failed* | Check the type and size against the table in [Photos, voice notes, and files](#photos-voice-notes-and-files). |
 | Options arrive as numbered lines instead of buttons | The message's delivery says why: no **Choices tool** in the Sessions tab, more options than the tools show, or WhatsApp rejected the call (often a title over 20 characters). |
