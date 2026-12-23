@@ -21,7 +21,7 @@ The tabs are in three groups.
 | **You** | **Delegation** | Let someone else approve on your behalf |
 | **Workspace** | **General** | Workspace name, handle and ID, plus the danger zone |
 | **Workspace** | **Safe actions** | When agents must ask for approval and what they may say aloud during a conversation (see [Safe actions](#safe-actions)) |
-| **Workspace** | **CI sign-in** | Sign-in for CI systems (admins). These docs do not cover this tab yet. |
+| **Workspace** | **CI sign-in** | Sign-in for CI systems (admins). See [Sign in from GitHub Actions](/secrets/use-in-scripts-and-ci#github-actions). |
 | **Workspace** | **Team & Members** | Invites, members, sign-in policy and domain verification (admins) |
 | **Workspace** | **Audit log** | Admin actions: invites, membership, access policy and domain verification |
 | **Developers** | **API keys** | Keys for scripts, CI and integrations |
@@ -112,24 +112,9 @@ People sign in to the Console with email and password (with email verification) 
 
 ## Secrets
 
-**Secrets** is in the sidebar under **Admin**. Every member can open it. It has up to four tabs, and you see only the ones you may use:
+**Secrets** is in the sidebar under **Admin**, not in Settings. It keeps API keys and passwords in up to four tabs: **My secrets**, **Shared with me**, **This project** and **Workspace**. Values stay hidden unless you have the right to view them, and every view is logged.
 
-- **My secrets**: yours alone. Keep an API key or a password for your own agents and tools.
-- **Shared with me**: secrets other people chose to share with you.
-- **This project**: the selected project's secrets, for project admins.
-- **Workspace**: the workspace's secrets, for workspace admins. This tab also has the setting **Who can view secret values**.
-
-A value is saved once. It stays hidden unless you have the right to view it. By default that is the person who owns the secret and admins, and a workspace admin can change it to nobody, or to also include the people a secret is shared with. Every view is recorded for your admins. To change a value, save a new one.
-
-Save everyday tool credentials in **Connections** instead, as described in [Connections](/integrations/connections).
-
-<Frame caption="Secrets with nothing saved yet">
-  <img src="/images/platform/secrets-empty.png" alt="The Secrets page with its empty state and an Add secret button" />
-</Frame>
-
-<Frame caption="The Add a secret dialog">
-  <img src="/images/platform/secrets-add-dialog.png" alt="The Add a secret dialog with a required Name, optional Folder, Description and Labels, a Value row with a key name, a value box and a show icon, an Add another value button, and Cancel and Save secret buttons" />
-</Frame>
+See [Secrets](/secrets/overview) for adding, sharing and restoring, and [Use secrets in scripts and CI](/secrets/use-in-scripts-and-ci). Save tool credentials for workflows and agents in [Connections](/integrations/connections).
 
 ## Your profile and preferences
 

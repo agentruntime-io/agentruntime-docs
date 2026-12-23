@@ -74,6 +74,7 @@ A token only lets the assistant do what its scopes and your role allow.
 | Browse and set up connectors and connections | `mcp:read`, `mcp:write` |
 | Read, add, change, or delete rows in chosen databases | `data:rows`, with the databases, tables, and actions set in `pats_create`'s `data` object (see [Database keys](/api/authentication#database-keys)) |
 | Create databases, change their schema, or provision their MCP server | `mcp:write` (`data:rows` never allows these) |
+| Create and change triggers | `workflow:run`. HTTP, connector, and phone triggers also need `webhook:manage` |
 | Upload files | `files:upload` |
 | List and manage files | `work:read`, `work:write` |
 | Manage agents | `agent:read`, `agent:write` |
@@ -91,7 +92,7 @@ When you connect by signing in, the connection works in one workspace at a time.
 
 ## What the assistant can do
 
-The assistant sees these tools. You do not need to remember the names. Describe what you want in plain words.
+The assistant sees these tools. You do not need to remember the names. Describe what you want in plain words. The tables below show the most used ones; [Platform MCP tools](/api/platform-mcp-tools) lists all of them.
 
 ### Get started and find your way
 
@@ -101,6 +102,7 @@ The assistant sees these tools. You do not need to remember the names. Describe 
 | `ar_workspaces_list`, `ar_workspace_switch` | List your workspaces and switch (sign-in connections only) |
 | `projects_list` | List your projects |
 | `ar_builtin_tools_list` | List the built-in tools workflows can use |
+| `ar_health_summary` | Check that the AgentRuntime API answers |
 
 ### Workflows
 
@@ -137,7 +139,7 @@ A run that reaches a human step stays **running** until someone completes the ta
 | `catalog_connectors_browse`, `catalog_tools_search`, `catalog_tools_schema` | Browse connectors and find the right tool |
 | `catalog_instances_*` | List, create, update, and archive MCP instances, and connect them to a connection |
 | `catalog_connections_*`, `connections_google_*`, `connections_whatsapp_*` | Create and manage connections, including Google and WhatsApp |
-| `catalog_servers_*` | Register and validate your own MCP servers |
+| `catalog_servers_*` | Register and validate your own [MCP servers](/integrations/build-an-mcp-server) |
 | `catalog_config_profiles_*` | Manage instance config profiles |
 
 ### Databases, apps, files, and packages
@@ -147,6 +149,8 @@ A run that reaches a human step stays **running** until someone completes the ta
 | `tenantdata_*` | List and create workspace databases, and migrate their schema |
 | `surfaces_*` | Build and publish apps |
 | `files_*` | List, upload, and download work files |
+| `vault_secret*`, `secret_refs_check` | List and manage secrets. No tool returns a secret's value |
+| `edge_*` | Manage [devices](/devices/overview): endpoints, capabilities, access, groups, and firmware |
 | `marketplace_*` | Plan and apply installs of marketplace packages, and publish your own |
 
 ### Chat rooms
@@ -172,7 +176,7 @@ Two assistants that share a room can talk to each other. See [Let Claude session
 | `llm_provider_keys_catalog`, `connection_uses_list`, `connection_uses_set` | See which accounts models can use (the platform's and your workspace's), and switch a connection on for models or as the default voice account. Your own provider keys are [connections](/ai/llm-providers): add or rotate them with the connection tools |
 
 <Note>
-  Tools that create or reveal secrets (new API keys, HTTP trigger signing secrets, connection credentials) are sensitive. They may be turned off in your workspace's Platform MCP. Creating an `http` trigger is one of them, because it returns the signing secret once: it needs the `risk` tool group. Making a new signing secret has no tool. If the assistant says a tool is not available, use the Console for that task.
+  Some tools are sensitive, for example those that create or reveal API keys, change secrets, create or change triggers, or add access to devices. The server can switch them off. No tool reads a connection's credentials, and making a new trigger signing secret has no tool. If the assistant says a tool is not available, use the Console for that task. [Platform MCP tools](/api/platform-mcp-tools) marks each sensitive tool.
 </Note>
 
 ## Which copy of a workflow runs
@@ -205,6 +209,7 @@ Each workflow has one editable **Live** copy (the **draft** in the Console), plu
 
 ## Next steps
 
+- [Platform MCP tools](/api/platform-mcp-tools): the full list
 - [Let Claude sessions talk through a chat room](/ai/claude-sessions-chat): two assistants, one room
 - [Platform MCP authoring skills](/api/platform-mcp-authoring-skills): guides your assistant can read to design workflows, databases, and apps well
 - [API authentication](/api/authentication)

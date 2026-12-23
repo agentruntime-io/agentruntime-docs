@@ -44,7 +44,9 @@ The token needs `workflow:run`. The reply contains a `run_id` you can use to fol
 | Human tasks | `/v1/tasks/pending`, `/v1/workflows/.../tasks/...` | List and complete approvals |
 | Triggers | `/v1/triggers`, `/v1/trigger-catalog` | Start runs from schedules, apps, and other systems |
 | Integrations | `/v1/connections`, `/v1/mcp/*` | Manage connections, MCP servers, and instances |
-| AI | `/v1/autopilot/*`, `/v1/memory/*` | Copilot and memory |
+| Databases and files | `/v1/tenant-data/...`, `/v1/work/files` | Read and write rows, and upload and download files |
+| Agents | `/v1/agents` | Create and change agents |
+| Memory | `/v1/memory/*` | Search and add to memory (preview) |
 | Account | `/v1/billing/*`, `/v1/analytics/*`, `/v1/pats` | Usage, billing, analytics, and API keys |
 
 Every endpoint, with the role it needs, is in the [API reference](/api/reference).
@@ -59,7 +61,7 @@ If you would rather ask an assistant than write HTTP requests, connect it to [Pl
 
 ## Errors and limits
 
-The API uses standard HTTP status codes. `401` and `403` mean sign-in or permission problems, `422` means the request was understood but is not valid (for example a workflow graph with an error), and `429` means you are sending too fast. Wait for the time in the `Retry-After` header, then retry. Retry `5xx` responses with exponential backoff. The full list is in the [API reference](/api/reference#responses-and-errors).
+The API uses standard HTTP status codes. `401` and `403` mean sign-in or permission problems, `422` means the request was understood but is not valid (for example a workflow graph with an error), and `429` means you are sending too fast. If the answer has a `Retry-After` header, wait that long, then retry. If not, back off and retry. Retry `5xx` responses with exponential backoff. The full list is in the [API reference](/api/reference#responses-and-errors).
 
 ## Next steps
 

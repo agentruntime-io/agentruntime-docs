@@ -23,9 +23,13 @@ User-facing release notes — one file per release (or rollup). Portico discover
 | `2026-10-05.mdx` | v0.12.0 | Mid-turn messages, graph dry-run UX, Platform MCP skills |
 | `2026-10-08.mdx` | v0.13.0 | Sub-workflow step reliability (v0.14.0 on 2026-10-14 had no customer-facing changes) |
 | `2026-10-29.mdx` | — (per-service releases, no platform tag) | Channel files, session choices, Missed tab, package updates, member hand-over |
+| `2026-11-15.mdx` | — (per-service releases, no platform tag) | Secrets page, model accounts as connections, Billing page, grouped sidebar |
 | `2026-11-25.mdx` | — (per-service releases, no platform tag) | Two-factor authentication (authenticator app) on Profile, Security |
+| `2026-11-26.mdx` | — (per-service releases, no platform tag) | Triggers replace inbound webhooks |
+| `2026-12-06.mdx` | — (per-service releases, no platform tag) | Apps on your website, Apps SDK, file and list columns |
 | `2026-12-10.mdx` | — (per-service releases, no platform tag) | Narrow database and file upload API keys, reading your own runs |
 | `2026-12-09.mdx` | — (per-service releases, no platform tag) | Run start time, templates in arrays, database deletes off by default, run summary and decision answers |
+| `2026-12-11.mdx` | — (per-service releases, no platform tag) | Devices, Arduino and MicroPython libraries, local MCP servers, receive email with Resend |
 | `2026-12-14.mdx` | — (per-service releases, no platform tag) | Device profiles, compact protocol, device-driven heartbeat, Arduino Lite build |
 | `_template.mdx` | — | Copy to start the next entry |
 

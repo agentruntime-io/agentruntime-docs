@@ -1,0 +1,163 @@
+---
+title: Workflows overview
+sidebarTitle: Overview
+description: What a workflow is, when to use one instead of an agent chat, and the path from building it to fixing a failed run.
+---
+
+A **workflow** is a set of steps that AgentRuntime runs in an order you define, such as "draft a reply, wait for a person to approve it, then send it". Each execution of a workflow is a **run**, and each run records what every step did.
+
+**Who this is for:** anyone who wants the same job done the same way more than once.
+
+## A small example
+
+This workflow has three steps: a script writes a refund summary, a person approves it, and a script records the decision. It needs no connections and no AI model key.
+
+```json
+{
+  "steps": [
+    {
+      "id": "draft",
+      "type": "lua",
+      "name": "Draft the summary",
+      "script": "return { summary = \"Refund $49.00 to Dana Lee for order A-1042.\" }"
+    },
+    {
+      "id": "review",
+      "type": "human",
+      "name": "Approve the refund",
+      "depends_on": ["draft"],
+      "task_type": "approval",
+      "approver": { "any_member": true, "allow_initiator": true },
+      "task_payload": {
+        "title": "Refund request",
+        "message": "{{steps.draft.result.summary}}"
+      }
+    },
+    {
+      "id": "decision",
+      "type": "lua",
+      "name": "Record the decision",
+      "depends_on": ["review"],
+      "script": "return { approved = steps[\"review\"].result.approved }"
+    }
+  ]
+}
+```
+
+`{{steps.draft.result.summary}}` is a **template**: at run time it becomes the `summary` that the `draft` step returned. To try the example, open a blank workflow, click **Import** in the **JSON** menu of the toolbar, and paste it.
+
+<Tabs>
+  <Tab title="Approved">
+    Click **Run**. The run pauses at **Approve the refund**. Click **Approve**.
+
+    You see all three steps marked **Success**. **Record the decision** returns:
+
+    ```json
+    { "approved": true }
+    ```
+  </Tab>
+  <Tab title="Rejected">
+    Click **Run**, then **Reject**.
+
+    You see **Approve the refund** marked **Skipped**, and **Record the decision** never runs. The run still ends as **Success**, not as failed. To change that, see [When someone rejects](/workflows/human-tasks#on-reject).
+  </Tab>
+  <Tab title="Broken template">
+    Change the template in **Approve the refund** to `{{steps.writer.result.summary}}`. No step has the id `writer`. Click **Dry-run**.
+
+    You see **Dry-run failed** with the code `template_unknown_step` and the message "template references unknown step writer". A dry-run only advises: you can still save, run, and publish. Change `writer` back to `draft`.
+  </Tab>
+</Tabs>
+
+## Workflow or agent chat?
+
+An **agent** is an AI model with instructions and tools that decides what to do next. You can chat with one, and you can also use one as a step inside a workflow.
+
+| Use a workflow when | Use an [agent chat](/ai/copilot-and-chat) when |
+|---|---|
+| You know the steps in advance | You do not know the steps yet |
+| It must run on a schedule or when something happens | You are there to ask and correct |
+| A person must approve before something is sent or changed | It is a one-off question or task |
+| You need a record of each step | The conversation is the record you need |
+
+A workflow fixes the order of the steps, not the words a model writes. An **LLM** or **Agent** step can answer differently on each run.
+
+## The life of a workflow
+
+1. **Build** it in [Workflow Studio](/workflows/studio), by dragging [steps](/workflows/step-types) or by describing it to the Copilot. You edit the **draft**.
+2. **Dry-run** it. A [dry-run](/workflows/dry-run) checks the steps, links, and templates. It calls no tool or model, so a passed dry-run does not mean the run will succeed.
+3. **Publish** a version when you want a frozen copy. Studio **Run** always runs the draft. See [Draft and published versions](/workflows/studio#draft-and-published-versions).
+4. **Trigger** it: by hand, on a schedule, from an app event, from an HTTP call, or from the API. See [External triggers](/workflows/external-triggers). Each trigger says which version it runs.
+5. **Watch** it on the [Runs](/platform/operate) page (all runs), in [Command Center](/workflows/command-center) (tasks waiting for you), or in the [run panel](/workflows/execution-timeline) (one run, step by step).
+6. **Fix** it. A failed step fails the whole run. There is no automatic retry and no resume from the failed step: correct the cause and [start a new run](/workflows/run-recovery).
+
+## Get your first run
+
+- **Fastest:** [Run your first workflow](/platform/first-run). Pick a ready-made recipe and click **Run**.
+- **Learn by building:** [Build your first workflow](/workflows/build-your-first-workflow). The full version of the example above, step by step.
+
+To start a saved workflow from your own code, send a `start` command with a [personal access token](/api/authentication) that has the `workflow:run` scope:
+
+```bash
+curl -X POST "https://api.agentruntime.io/v1/workflows/YOUR_WORKFLOW_ID/command" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"start","params":{"trigger_type":"api"}}'
+```
+
+See [Run a workflow from code](/workflows/run-from-code).
+
+## Find your page
+
+### Build
+
+| Page | Use it for |
+|---|---|
+| [Create a workflow](/workflows/create-a-workflow) | Start from a recipe or a blank canvas |
+| [Workflow Studio](/workflows/studio) | The editor, saving, publishing, and versions |
+| [Step types](/workflows/step-types) | What each step does |
+| [Variables and inputs](/workflows/variables-and-inputs) | What a workflow receives at the start |
+| [Template intellisense](/workflows/template-intellisense) | Pass values from one step to the next |
+| [Lua scripts](/workflows/lua) | Reshape data between steps |
+| [JSON editor](/workflows/json-editor) and [JSON cookbook](/workflows/json-schema-cookbook) | Edit a workflow as text and copy examples |
+| [Patterns](/workflows/patterns) | Common shapes, such as approve then send |
+| [Autonomous episodes](/workflows/autonomous-episodes) | Agents that hand work to each other |
+
+### Start runs
+
+| Page | Use it for |
+|---|---|
+| [Run setup](/workflows/run-setup) | Where a run starts and what input it gets |
+| [External triggers](/workflows/external-triggers) | Schedules, app events, HTTP calls, phone calls |
+| [Triggers and run identity](/workflows/trigger-run-identity) | Who each run is for |
+| [Run from code](/workflows/run-from-code) | Start a run from a script |
+| [Share a workflow](/workflows/share-a-workflow) | Give other people access |
+| [Conversation sessions](/workflows/conversation-sessions) | One run for each conversation with a contact |
+
+### Check, watch, and fix
+
+| Page | Use it for |
+|---|---|
+| [Dry-run validation](/workflows/dry-run) | Find mistakes before you run |
+| [Run lifecycle](/workflows/runs-and-command-center) | Pause, resume, stop, and what each step status means |
+| [Run panel](/workflows/execution-timeline) | Read one run in Studio |
+| [Command Center](/workflows/command-center) | Answer tasks and control live runs |
+| [Human tasks](/workflows/human-tasks) | Build approval and reply steps |
+| [How runs execute](/workflows/how-runs-execute) | Order, time limits, and stop behavior |
+| [Run recovery](/workflows/run-recovery) | What to do after a failure |
+
+## Limits and credits
+
+Workflow steps, model tokens, and tool calls use credits according to your plan. See [Billing and credits](/platform/billing-and-credits) and [Limits](/platform/limits).
+
+## Common problems
+
+| Problem | What to try |
+|---|---|
+| The run shows **Paused** | It may be waiting for a person. Check **Needs you** in [Command Center](/workflows/command-center). |
+| A trigger runs old steps | Check whether the trigger runs **Draft**, **Last published**, or a fixed version. |
+| **Approve** is refused | The Human step may not allow you to answer. See [Human tasks](/workflows/human-tasks#add-an-approval-step). |
+
+## Next steps
+
+- [Run your first workflow](/platform/first-run)
+- [Build your first workflow](/workflows/build-your-first-workflow)

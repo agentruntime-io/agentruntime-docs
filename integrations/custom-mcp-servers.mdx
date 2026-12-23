@@ -5,10 +5,12 @@ description: Register an MCP server that you run yourself and use its tools in y
 
 Most teams add connectors from the catalog. If you run your own **MCP server** (a service that exposes tools over the Model Context Protocol), you can register it and use its tools in workflows like any other connector. This page is for developers or admins who operate such a server.
 
+Do not have a server yet? See [Build an MCP server](/integrations/build-an-mcp-server).
+
 ## Before you begin
 
 - The **project_contributor** role or higher (MCP write permission).
-- An MCP server reachable at a URL, using streamable HTTP, for example `https://tools.example.com/mcp`.
+- An MCP server at a public URL, using streamable HTTP, for example `https://tools.example.com/mcp`. It must be stateless (no session ID needed) and answer with JSON, not an event stream. See [the requirements](/integrations/build-an-mcp-server#do-you-need-an-sdk).
 - At least one tool exposed by the server. Registration stops with "No tools discovered" if the server returns none.
 
 ## Register the server
@@ -23,7 +25,7 @@ Most teams add connectors from the catalog. If you run your own **MCP server** (
   <Step title="Fill in the form">
     - **Name** — required, for example `Resend MCP`.
     - **MCP URL** — required. The address of your server's MCP endpoint.
-    - **Bridge vendor** — leave on **Auto-detect from URL** unless you know you need another option: **Grafana (URL + token headers)**, **Google / Gmail (bearer token)**, or **Custom (no auth mapping)**.
+    - **Bridge vendor** — which credentials AgentRuntime adds to calls. Choose **Custom (no auth mapping)** for your own server. **Auto-detect from URL** picks **Grafana (URL + token headers)** when the URL contains `grafana`, **Google / Gmail (bearer token)** when it contains `google` or `gmail`, and Custom otherwise.
     - **Description (optional)**.
 
     Click **Register →**.
@@ -42,10 +44,15 @@ If registration stops partway, the server appears under **Setup incomplete** on 
 
 ## Credentials
 
-Whether your server needs credentials depends on the server.
+The **Bridge vendor** decides what AgentRuntime sends to your server during a run.
 
-- **Credentials stored in AgentRuntime:** save them as a [connection](/integrations/connections) and attach it to the instance's active profile, as with any connector. For Grafana, choose the **Grafana** bridge vendor; the instance then asks for the Grafana URL and a service account token.
-- **Your server checks its own tokens:** there may be nothing to attach. Run a test workflow to confirm.
+| Bridge vendor | What your server receives |
+|---------------|---------------------------|
+| **Custom (no auth mapping)** | No credential. Your server uses its own API keys, from its environment |
+| **Grafana (URL + token headers)** | The Grafana URL and service account token that you set on the instance, as the `X-Grafana-URL` and `X-Grafana-Service-Account-Token` headers |
+| **Google / Gmail (bearer token)** | The access token of the Google [connection](/integrations/connections) on the instance, as `Authorization: Bearer` |
+
+With **Custom**, your server cannot verify that a call came from AgentRuntime. Read [Check who is calling](/integrations/build-an-mcp-server#check-who-is-calling) before you expose it.
 
 Do not put secrets in workflow graphs or scripts.
 
@@ -70,7 +77,8 @@ The Console wizard is the easiest route because it also sets up routing for you.
 | "No tools discovered" | Check the **MCP URL**, that the server is running, and that it lists at least one tool. |
 | A validation check fails | Open `/mcp/{server_id}/validate` and click **Run checks**. Each check shows its message. |
 | Tools are missing in Workflow Studio | Make sure the instance exists and has an **active** profile. Reload the workflow. |
-| 401 or 403 at run time | Attach the right connection to the profile, or fix your server's own authentication. |
+| 401 or 403 at run time | With **Custom**, stop requiring a token on your server: calls arrive without one. With **Grafana** or **Google**, check the credentials on the instance's profile. |
+| Registration works, but every run fails | Make your server stateless and have it answer with JSON, not an event stream. |
 
 ## Related
 

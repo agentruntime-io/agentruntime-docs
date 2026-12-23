@@ -1,0 +1,124 @@
+---
+title: CLI command reference
+sidebarTitle: Commands
+description: The command groups of the agentruntime CLI and their main flags.
+---
+
+This page lists the commands in CLI version 0.12.0. Add `--help` to any command for details. To install and sign in, see [the CLI overview](/cli/overview).
+
+## Flags for every command
+
+| Flag | What it does |
+|------|--------------|
+| `--profile NAME` | Use a saved profile |
+| `--pat KEY` | Use this access key |
+| `--url URL` | Platform MCP address |
+| `--json` | Print raw JSON |
+| `--no-color` | Plain output |
+| `--timeout 6m` | Limit for the whole command (default 6 minutes) |
+| `--yes` | Answer yes to what a command would ask |
+| `--allow-other-host` | Send a saved short-lived key to a host other than the one that issued it |
+
+## Sign in and configuration
+
+| Command | What it does |
+|---------|--------------|
+| `login` | Save a key. `--token`, `--with-token` (from standard input), `--no-verify` |
+| `login --device` | Sign in with a code. `--ref` (repeatable) or `--all`, `--ttl` (1m to 8h, default 1h), `--scope vault:read`, `--open`, `--device-name`, `--replace` |
+| `login --github-actions` | Sign in a GitHub Actions job. `--trust ID`, `--export-env`, `--audience`, `--replace` |
+| `logout` | Remove the saved key. `--all` |
+| `whoami` | Workspace, user and projects. `--project ID` |
+| `status` | Service health |
+| `profile list`, `use`, `remove`, `path` | Manage profiles |
+
+## Workflows, runs and tasks
+
+| Command | What it does |
+|---------|--------------|
+| `workflows list` | `--limit`, `--cursor`, `--owner`, `--templates` |
+| `workflows get <workflow-id>` | The workflow and its graph. `--version ID` |
+| `workflows create` | `--name` (required), `--description`, `--project`, `--graph-file`, `--template` |
+| `workflows validate <workflow-id>` | Check a graph without calling tools or databases. `--graph-file`, `--payload-file`, `--params-file` |
+| `workflows archive <workflow-id>` | Archive a workflow. `-y` |
+| `workflows runs <workflow-id>` | Runs of one workflow. `--limit`, `--cursor` |
+| `run [workflow-id]` | Start a run (also `workflows run`). See below |
+| `await <workflow-id> <run-id>` | Wait for a run. `--stream`, `--wait-timeout` |
+| `inspect <workflow-id> <run-id>` | Read outputs and open approvals. `--task`, `--full`, `--step`, `--no-gate-payload` |
+| `approve <workflow-id> <run-id> <task-id>` | `--comment`, `--edit step_id.path=value`, `-y`, `--no-wait`, `--stream`, `--wait-timeout` |
+| `reject <workflow-id> <run-id> <task-id>` | `--comment`, `-y`, `--no-wait`, `--stream`, `--wait-timeout` |
+| `runs list` | Recent runs in the workspace. `--limit`, `--cursor` |
+| `runs get`, `events`, `context` | One run: `<workflow-id> <run-id>`. `events` takes `--limit`, `--offset` |
+| `tasks list` | Pending approval tasks. `--limit`, `--workflow` with `--run`, `--no-workflow-names` |
+
+Flags for `run`:
+
+| Flag | What it does |
+|------|--------------|
+| `-i key=value` | Trigger input, read in steps as `{{input.key}}`. Repeatable. The value can be JSON or `@file` |
+| `--input-file FILE` | Trigger payload as a JSON file |
+| `--params-file FILE` | All start parameters as a JSON file |
+| `-w`, `--wait` | Wait until the run ends or needs approval |
+| `-s`, `--stream` | Show the full timeline as it happens |
+| `--wait-timeout N` | Server wait in seconds, 1 to 300 (default 120) |
+| `--no-outputs` | Do not print step outputs |
+| `--graph-file FILE` with `--name` | Create a workflow from a file and run it |
+| `--session-id`, `--run-id` | Group runs, or choose the run id |
+
+```bash
+agentruntime run <workflow-id> -i recipient=jo@example.com --wait
+```
+
+## Secrets
+
+`vault` is the older name of `secrets`. A reference is `room/path` or `room/path#FIELD`, where the room is `my`, `project` or `workspace`.
+
+| Command | What it does |
+|---------|--------------|
+| `secrets list` | Names and rights, never values. `--scope`, `--path`, `--limit` |
+| `secrets set <path>` | Save a secret. `--scope`, `--create`, `--update`, `--data-file`, `-d key=@FILE`, `--remove-key`, `--description`, `--label`, `--remove-label`, `--keep-versions`, `--expire-after` |
+| `secrets run -- <command>` | Run a program with secrets. `--env`, `--env-from`, `--secret-file`, `--pass-key` |
+| `secrets check <ref>...` | Say whether each reference would resolve |
+| `secrets get <ref> --print` | Print a value, on a terminal only |
+| `secrets render <template> -o <path>` | Fill a config file. `--replace` |
+| `secrets handover <ref>` | Make a one-time key. `--ttl` (1m to 24h, default 1h) |
+| `secrets history <path>` | Versions, without values. `--scope` |
+| `secrets restore <path> --version N` | Save an old version as the newest. `--scope` |
+| `secrets delete <path>` | `--scope`, `-y`; `--destroy --confirm <path>` deletes for good |
+| `secrets deleted` | Recently deleted. `--scope` |
+| `secrets undelete <path>` | Bring one back. `--scope` |
+
+For `--scope`, use `user` (My secrets), `project` or `tenant` (workspace). `list` and `set` also know `shared`, which is read-only. See [Use secrets in scripts and CI](/secrets/use-in-scripts-and-ci).
+
+## Platform tools
+
+| Command | What it does |
+|---------|--------------|
+| `tools list [filter]` | List Platform MCP tools |
+| `tools describe <tool>` | A tool's parameters |
+| `tools call <tool>` or `call <tool>` | Call a tool. `-a key=value`, `--args`, `--args-file`, `--progress` |
+| `catalog connectors` | Connector catalog. `--page`, `--page-size` |
+| `catalog tools search [query]` | `--tool`, `--page`, `--page-size` |
+| `catalog tools schema <tool>...` | Input and output schemas, up to 20 tools |
+| `catalog connections list`, `instances list`, `servers list`, `servers get <id>` | What the workspace has |
+| `tenantdata list`, `create`, `contract <database-id>`, `schema` | Databases (alias `db`). `create` takes `--id`, `--name`, `--schema-file` |
+| `pats list`, `create <name>`, `revoke <id>`, `reveal <id>` | Access keys. `create` takes `--scope`, `--expires-in`, `--project`, `--description`. The server can refuse `create` and `reveal` |
+| `analytics <metric>` | `live-runs`, `success-rate`, `execution-duration`, `runs-count`, `steps-executed`, `credits-consumed`, `runs-timeseries`, `usage-timeseries`. `--window`, `--owner`; the time series take `--from`, `--to`, `--granularity` |
+| `projects list` | Projects you can see |
+
+## Edge devices
+
+| Command | What it does |
+|---------|--------------|
+| `connect` | Connect this computer. `-c`/`--config`, `--check`, `--codec json` or `compact`, `--heartbeat`, `-v`. See [Local MCP servers](/devices/local-mcp-servers) |
+| `firmware keygen` | Make a signing key. `--out`, `--force` |
+| `firmware sign <image.bin>` | `--key`, `--product`, `--target`, `--version`, `--security-version`, `--out`, `--created-at` |
+| `firmware bundle` | `--manifest`, `--sig`, `--image`, `--pub`, `--out` (a `.arfw` file), `--force` |
+| `firmware upload` | A bundle, or `--manifest`, `--sig`, `--image`. `--register-key`, `--key-name`, `--notes` |
+| `edge profile code <profile>@<version>` | Device code for a published [profile](/devices/device-profiles). `--lang arduino` or `micropython`, `--namespace`, `-o` |
+
+## Maintenance
+
+| Command | What it does |
+|---------|--------------|
+| `upgrade` | Update the CLI. `--check`, `--version TAG` |
+| `version` | Version, build and config file location |

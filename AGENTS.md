@@ -24,11 +24,11 @@ CONTENT_ROOT=<path to this repo> npm run dev
 CONTENT_ROOT=<path to this repo> npm run validate
 ```
 
-`validate` checks components, internal links, and tables split by blank lines. Run it before you push.
+`validate` checks components, internal links and their `#sections`, visual explainers, and tables split by blank lines. Run it before you push.
 
 ### MDX components
 
-Portico supports the Mintlify-style components used across these docs: `Card`, `CardGroup`, `Note`, `Tip`, `Warning`, `Steps`, `Tabs`, `CodeGroup`, `Accordion`, and so on. It also offers home-page components (`Hero`, `Section`, `Band`, `TaskList`/`Task`); see `Portico/DESIGN_SYSTEM.md` before using them.
+Portico supports the Mintlify-style components used across these docs: `Card`, `CardGroup`, `Note`, `Tip`, `Warning`, `Steps`, `Tabs`, `CodeGroup`, `Accordion`, and so on. It also offers home-page components (`Hero`, `Section`, `Band`, `TaskList`/`Task`); see `Portico/DESIGN_SYSTEM.md` before using them. `Explainer` plays a short visual story with tabs that compare outcomes (example: `workflows/human-tasks.mdx`). Use it when readers must see an order of events or why something did not happen.
 
 **MDX gotcha:** a bare `{word}` in prose or in a table is parsed as a JavaScript expression and crashes the page. Wrap API paths like `/team/{id}/task` in backticks.
 
@@ -115,6 +115,11 @@ platform/           Workspace setup, settings, members, roles, billing, multi-pr
 workflows/          Studio, Command Center, step types, runs, patterns, human tasks, JSON cookbook
 integrations/       Integration setup (connections, MCP, custom MCP, auth, triggers, catalog index)
 connectors/         One MDX per MCP adapter slug (40 Go connectors)
+databases/          Databases: overview, quick start, Console tour
+storage/            Storage: overview, API
+devices/            Boards and computers: quick starts, commands, events, provisioning, firmware
+secrets/            Secrets page, use in scripts and CI
+cli/                Command-line tool: overview, commands
 guides/             End-to-end multi-connector workflow recipes (index + 5 tutorials)
 ai/                 LLM providers, Copilot, chat, memory (mark preview if Console UI flag off)
 api/                REST overview, authentication, examples, reference, Platform MCP

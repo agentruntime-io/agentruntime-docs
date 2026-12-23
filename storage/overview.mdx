@@ -1,0 +1,93 @@
+---
+title: Storage
+sidebarTitle: Overview
+description: Keep files for your workspace and use them from the Console, workflows and the API.
+---
+
+**Storage** keeps your workspace's files, such as PDFs, images and spreadsheets, so that people, workflows, agents and your own code can use them.
+
+Each file has an ID. For example, this asks for a temporary download link for one file:
+
+```bash
+curl "https://api.agentruntime.io/v1/work/files/FILE_ID/presign-download" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN"
+```
+
+The [API page](/storage/api) shows upload, list, download and delete. One file can be at most 100 MiB.
+
+Storage belongs to your workspace, not to a project. Files are kept separately from other workspaces. For records you filter and change, use a [database](/databases/overview). A database [file column](/databases/console#file-columns) can point to files here.
+
+## Upload your first file
+
+<Steps>
+  <Step title="Open Storage">
+    Click **Storage** in the sidebar of the [Console](https://console.agentruntime.io). A new workspace shows **No files yet**.
+  </Step>
+  <Step title="Upload a file">
+    Click **Upload file** (or **Upload your first file**) and choose a file. You should see a message ending in "uploaded", and the file in the list.
+  </Step>
+</Steps>
+
+<Frame caption="Storage in a new workspace">
+  <img src="/images/platform/storage-empty.png" alt="The Storage page with the text No files yet and an Upload your first file button" />
+</Frame>
+
+<Frame caption="Storage after an upload">
+  <img src="/images/platform/storage-file-listed.png" alt="The Storage page with one file listed, showing its name, size, type, when it was added and an ID chip, with download and trash icons on the row" />
+</Frame>
+
+## Common tasks
+
+| Task | How |
+|------|-----|
+| **Search** | Type in **Search by name, type, or ID…**. It matches the file name, the type, and the ID. |
+| **Download** | Click the download icon on a file's row. The file opens in a new tab. |
+| **Delete** | Click the trash icon, then **Delete** in the dialog. See below. |
+
+Each row shows the file name, its size, its type, and when it was added, plus a short ID chip. The list shows up to 200 files.
+
+<Warning>
+  After you confirm a delete, you have about 8 seconds to click **Undo**. After that the file is gone for good. Leaving or closing the page ends that time early. Workflows, agents and database rows that use the file no longer find it, and the dialog does not tell you which ones do. A delete through the [API](/storage/api#delete-a-file) has no confirmation and no undo.
+</Warning>
+
+## Who can use Storage
+
+- To see the list and download, you need `tenant_admin` or any project role (`project_viewer` and up).
+- To upload and delete, you need `tenant_admin`, `project_contributor` or `project_admin`. Without that, **Upload file** is greyed out and the trash icon is hidden.
+
+See [Roles and permissions](/platform/roles-permissions).
+
+## Use files in workflows
+
+The workspace has one `storage` MCP instance. Add an `mcp` step, choose that instance, and choose a tool whose name starts with `storage_`, such as `storage_list` or `storage_presign_put`. See [MCP instances](/integrations/mcp-instances) and [step types](/workflows/step-types).
+
+Opening **Storage** asks the Console to set the instance up if needed. Once it exists, the page has a **View MCP instance** link.
+
+## AI assistants
+
+An AI assistant connected to [Platform MCP](/api/platform-mcp) can list, upload and download files with the `files_*` tools.
+
+## Limits and credits
+
+| Limit | Value |
+|-------|-------|
+| One file | 100 MiB. Empty files are refused. |
+| Files shown on the **Storage** page | 200 |
+| Download link from the API | 15 minutes |
+
+Storage usage is counted against your credits. See [Billing and credits](/platform/billing-and-credits).
+
+## Common problems
+
+| Problem | What to try |
+|---------|-------------|
+| **Upload file** is greyed out | You need the `project_contributor` role or higher. Ask a workspace admin. |
+| The upload is refused | Check the file is not empty and is at most 100 MiB. |
+| A file is not in the list | The page shows up to 200 files. Older files can be listed through the [API](/storage/api#list-files). |
+| A database cell shows **missing file** | The file was deleted. Add it again in the [Data tab](/databases/console#file-columns). |
+
+## Next steps
+
+- [Storage API](/storage/api): upload and download from your own code
+- [Databases](/databases/overview): rows that point to files
+- [Limits](/platform/limits): all platform limits

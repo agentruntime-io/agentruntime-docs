@@ -1,0 +1,131 @@
+---
+title: Databases
+sidebarTitle: Overview
+description: Keep structured data in tables that workflows, agents, apps and your own code can read and change.
+---
+
+A database keeps your workspace's structured data in tables of rows and columns, so that workflows, agents, apps and your own code work on the same records.
+
+For example, this lists the rows of a table called `orders` in a database with the ID `db_sales_crm`:
+
+```bash
+curl "https://api.agentruntime.io/v1/tenant-data/tenants/YOUR_TENANT_ID/databases/db_sales_crm/tables/orders/rows" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN"
+```
+
+One request returns at most 100 rows. `has_more` and `offset` page through the rest. The [quick start](/databases/quickstart) builds a database and a key, and shows the answers.
+
+## When to use a database
+
+| You want to | Use |
+|-------------|-----|
+| Keep records such as customers, orders or tickets, and filter or change them | A database |
+| Keep whole files such as PDFs and images | [Storage](/storage/overview). A [file column](/databases/console#file-columns) can point from a row to a file. |
+| Read or change a database you already run elsewhere | A [connector](/integrations/connector-catalog) to it |
+
+Databases belong to your workspace, not to a single project. Agents and workflows in any project can use them.
+
+## Ways to reach a database
+
+| Way | What you can do | Where to read |
+|-----|-----------------|---------------|
+| Console | Create databases, edit rows and columns, import and export CSV, run SQL | [Databases in the Console](/databases/console) |
+| Workflows and agents | Read, add, change and count rows with `tenantdata_*` tools | [How workflows use a database](#how-workflows-use-a-database) |
+| API | Work with rows from your own code, with an API key | [Quick start](/databases/quickstart) |
+| AI assistant | List and create databases and change their structure | [AI assistants](#ai-assistants) |
+
+## Who can use databases
+
+- To see databases, you need `tenant_admin` or any project role (`project_viewer` and up).
+- To create a database, you need `tenant_admin`, `project_contributor` or `project_admin`.
+
+If you cannot create databases, the **Create database** button is greyed out. See [Roles and permissions](/platform/roles-permissions).
+
+An API key can be limited to some databases, tables and actions. See [Database keys](/api/authentication#database-keys).
+
+## Tables and column types
+
+Each database has an ID, such as `db_sales_crm`, that you use in API paths. It takes lowercase letters, digits, `_` and `-`. Table names are lowercase snake_case.
+
+Column types are `string`, `short_text`, `email`, `integer`, `number`, `boolean`, `date`, `datetime`, `uuid`, `json`, `vector` and `file`.
+
+- A `vector` column holds a fixed number of numbers, for [similarity search](/databases/console#vector-similarity-search).
+- A `file` column points to files in Storage.
+- A column of any type except `vector` can be a [list](/databases/console#list-columns) of values.
+
+## How workflows use a database
+
+Workflows and agents reach a database through an MCP instance, the same way they reach any connector. See [MCP instances](/integrations/mcp-instances). Each database has its own `tenantdata` instance, and the Console creates it with the database.
+
+In a workflow, add an `mcp` step, choose that database's instance, and choose a tool: `tenantdata_health`, `tenantdata_get_contract`, `tenantdata_select`, `tenantdata_select_one`, `tenantdata_insert`, `tenantdata_update`, `tenantdata_delete` or `tenantdata_count`. See [step types](/workflows/step-types). When you import a workflow that uses these tools, map them to the instance of the database you want, not to another database connector.
+
+The `where` of the select, update, delete and count tools takes the same filter as the API. See [Filters](/guides/nextjs-store-with-databases-and-files#filters).
+
+A [published app](/platform/apps) can show a table too. Use the **Show data** starter, or click **Data** in App Studio.
+
+### Deleting rows is off by default
+
+`tenantdata_delete` is off on a database's MCP instance until you turn it on. Both calls below send these arguments:
+
+```json
+{ "table": "orders", "where": { "and": [ { "column": "id", "op": "eq", "value": "ROW_ID" } ] }, "limit": 1 }
+```
+
+<Tabs>
+  <Tab title="Delete turned on">
+    The call deletes the matching row. The result holds the counts, such as `"deleted_count": 1`. It cannot be undone.
+  </Tab>
+  <Tab title="Delete off (default)">
+    The call fails and no row changes:
+
+    ```text
+    delete operations are disabled for this database's MCP instance (profile setting tenantdata_allow_delete is false). Turn them on with the Platform MCP tool tenantdata_mcp_provision and allow_delete: true
+    ```
+  </Tab>
+</Tabs>
+
+To turn it on, ask an AI assistant connected to [Platform MCP](/api/platform-mcp) to call `tenantdata_mcp_provision` with `allow_delete: true`. The same call changes an instance that already exists, and `allow_delete: false` turns it off again. The setting covers every workflow and agent that uses that instance.
+
+This setting is for workflows and agents. It does not stop a person in the Console or an API key that may delete rows.
+
+A delete also removes the files named in the file columns of the deleted rows. Set `keep_files: true` on the call to keep them.
+
+### Safety cap on changes
+
+On `tenantdata_delete` and `tenantdata_update`, `limit` is a cap: if more rows match than `limit`, nothing changes and the call fails. **Without `limit` there is no cap**, so set it.
+
+## AI assistants
+
+An AI assistant can work with databases through [Platform MCP](/api/platform-mcp). The `tenantdata_*` tools list and create databases and change their structure. The [Platform MCP authoring skills](/api/platform-mcp-authoring-skills) include a guide for designing a database.
+
+## Limits and credits
+
+| Limit | Value |
+|-------|-------|
+| Rows in one insert | 100 |
+| Rows returned by one list request | 100 |
+| Dimensions of a vector column | 1 to 16000 |
+| Rules on one database key | 1 to 50, each naming 1 to 100 tables |
+
+Platform usage is counted against your credits. See [Billing and credits](/platform/billing-and-credits).
+
+## Common problems
+
+| Problem | What to try |
+|---------|-------------|
+| **Create database** is greyed out | You need the `project_contributor` role or higher. Ask a workspace admin. |
+| Workflows cannot reach a database | Open its **Overview**. If the page shows **MCP not provisioned**, click **Provision MCP**. |
+| A delete step fails with "delete operations are disabled" | [Turn delete on](#deleting-rows-is-off-by-default) for that database. |
+| **Similarity** is missing | The table has no vector column. Add one in the **Schema** tab. |
+| The query vector is rejected | It must be a JSON array of numbers with exactly as many numbers as the column's dimensions. |
+| **Query failed** on the **SQL** tab | Read the message. To change data, turn off **Read-only mode**. Structure changes and several statements at once are blocked. |
+| The CSV import adds nothing | You see "No rows found in CSV" if the file has no data rows. Check that the file has a header row with the column names, or rows in the table's column order. |
+| A cell will not edit | Primary key columns cannot be edited, and a table may not allow updates. |
+| An API call answers `403` with `data_access_denied` | The [database key](/api/authentication#database-keys) has no rule for that table and action. |
+
+## Next steps
+
+- [Databases quick start](/databases/quickstart): call a database from code
+- [Databases in the Console](/databases/console): every tab and control
+- [Next.js store with databases and files](/guides/nextjs-store-with-databases-and-files): a complete app
+- [API authentication](/api/authentication): API keys and scopes

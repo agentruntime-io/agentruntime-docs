@@ -6,15 +6,29 @@ description: Connect boards, computers and gateways to AgentRuntime, so workflow
 
 **Devices** lets real hardware take part in your workflows. A board such as an ESP32 keeps one outbound connection to AgentRuntime. Workflows and agents send it commands, read its last reported state, and its events start workflows. You do not need a tunnel, an MQTT broker or an open port on your network.
 
-This page explains the parts and who can do what. To set one up, follow these pages in order:
+This page explains the parts and who can do what.
 
-<CardGroup cols={2}>
+## Start here
+
+Pick the hardware you have.
+
+<CardGroup cols={3}>
   <Card title="Get started with an ESP32" icon="rocket" href="/devices/esp32-quickstart">
     From a bare board to one that workflows command, step by step.
   </Card>
   <Card title="Get started with an ESP8266" icon="rocket" href="/devices/esp8266-quickstart">
     Connect a NodeMCU: press its button, run a workflow, light its LED.
   </Card>
+  <Card title="Use a computer" icon="server" href="/devices/local-mcp-servers">
+    Share the MCP servers on your own computer, without a tunnel.
+  </Card>
+</CardGroup>
+
+For any other board, [connect a device](/devices/connect-a-device) first, then write its firmware.
+
+## Build
+
+<CardGroup cols={2}>
   <Card title="Connect a device" icon="plug" href="/devices/connect-a-device">
     Add an endpoint in the Console and get its secret.
   </Card>
@@ -27,12 +41,11 @@ This page explains the parts and who can do what. To set one up, follow these pa
   <Card title="Use a device in a workflow" icon="workflow" href="/devices/use-devices-in-workflows">
     Send commands, read state, and start workflows from device events.
   </Card>
-  <Card title="Shelly, Tasmota and MQTT devices" icon="radio" href="/devices/third-party-mqtt">
-    Connect off-the-shelf MQTT devices by configuration. Coming soon.
-  </Card>
-  <Card title="Local MCP servers" icon="server" href="/devices/local-mcp-servers">
-    Use an MCP server on your own computer without a tunnel.
-  </Card>
+</CardGroup>
+
+## Advanced
+
+<CardGroup cols={2}>
   <Card title="Commands and history" icon="history" href="/devices/commands">
     Queue commands for offline devices and see every command a device got.
   </Card>
@@ -50,6 +63,17 @@ This page explains the parts and who can do what. To set one up, follow these pa
   </Card>
   <Card title="Provisioning" icon="package" href="/devices/provisioning">
     Set up a batch of boards with one key.
+  </Card>
+</CardGroup>
+
+## Coming soon
+
+<CardGroup cols={2}>
+  <Card title="Shelly, Tasmota and MQTT devices" icon="radio" href="/devices/third-party-mqtt">
+    Connect off-the-shelf MQTT devices by configuration. Coming soon.
+  </Card>
+  <Card title="Connect over MQTT" icon="radio" href="/devices/mqtt">
+    Connect your own firmware over MQTT. Coming soon.
   </Card>
 </CardGroup>
 
@@ -154,6 +178,20 @@ A workflow run or an agent acts with the rights of the person it runs as, plus t
 
 API keys need the scopes `edge:read` (see), `edge:command` (command, still subject to grants) or `edge:write` (manage). A key can never do more than its owner's role allows. See [API authentication](/api/authentication).
 
+## Manage devices with the API or an assistant
+
+You can work with devices outside the Console. Both ways follow the same roles and grants as above.
+
+- **REST API.** The routes start with `https://api.agentruntime.io/v1/edge/`. For example, `GET /v1/edge/resources` lists devices. Send a [personal access token](/api/authentication) with `edge:read` to read, `edge:command` to command, or `edge:write` to manage.
+- **Platform MCP.** An AI assistant has `edge_*` tools, such as `edge_endpoints_list`, `edge_resources_get`, and `edge_commands_list`. Tools that create secrets or widen access may be turned off. See [Platform MCP tools](/api/platform-mcp-tools).
+
+```bash
+curl "https://api.agentruntime.io/v1/edge/resources" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN"
+```
+
+To send a command from outside a workflow or agent, use a batch: `POST /v1/edge/batches` sends one command to a device group, a set of endpoints chosen by tags, or a list of device ids. It needs `edge:command` and, unless you are a workspace owner or admin, a grant on each device. A command that needs approval is approved in the Console.
+
 ## What it does not do yet
 
 - **MQTT is not switched on yet.** Devices connect over the WebSocket. See [Connect over MQTT](/devices/mqtt).
@@ -163,19 +201,6 @@ API keys need the scopes `edge:read` (see), `edge:command` (command, still subje
 
 ## Related
 
-- [Connect a device](/devices/connect-a-device)
-- [Write firmware with the Arduino library](/devices/arduino-library)
 - [The Arduino library on GitHub](https://github.com/agentruntime-io/edge-arduino)
-- [Write firmware with MicroPython](/devices/micropython)
-- [Use a device in a workflow and from an agent](/devices/use-devices-in-workflows)
 - [Device compatibility and porting](/devices/compatibility-and-porting)
 - [Roles and permissions](/platform/roles-permissions)
-- [Get started with an ESP32](/devices/esp32-quickstart)
-- [Get started with an ESP8266](/devices/esp8266-quickstart)
-- [Connect a Shelly, Tasmota or other MQTT device](/devices/third-party-mqtt)
-- [Queued commands and command history](/devices/commands)
-- [Command delivery and reliability](/devices/reliability)
-- [Reliable events and history](/devices/events)
-- [Desired state](/devices/desired-state)
-- [Approvals for device commands](/devices/approvals)
-- [Set up many devices with provisioning](/devices/provisioning)

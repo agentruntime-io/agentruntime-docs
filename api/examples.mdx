@@ -118,7 +118,7 @@ For the step-by-step log use `.../runs/RUN_ID/events` (the events are in `items`
 { "command": "stop", "params": { "run_id": "RUN_ID", "mode": "graceful" } }
 ```
 
-`mode` is `immediate` (the default) or `graceful`.
+`mode` is `immediate` (the default, cancels calls in flight), `graceful` (running steps finish), or `force` (like `immediate`, retried until it is recorded).
 
 ---
 
@@ -174,7 +174,7 @@ The step result always includes `approved`, and the run carries on. A rejection 
 
 An HTTP trigger gives another system a URL it can call to start a workflow.
 
-**Needs:** the `webhook:manage` scope, and the `project_contributor` role.
+**Needs:** the `webhook:manage` and `workflow:run` scopes, and the `project_contributor` role.
 
 `POST /v1/triggers`
 
@@ -277,22 +277,50 @@ Then make the server's tools usable:
 
 ---
 
-## Create a personal access token
+## Insert, list, and update database rows
 
-You can create tokens from code as well as in the Console.
+**Needs:** a database, and a key that may read, add, and change rows in it. Use `data:rows` with rules for one table, or `mcp:read` with `mcp:write` for every database. The [Databases quick start](/databases/quickstart) creates the database `db_sales_crm` with the table `items` used here.
 
-**Needs:** the `project_contributor` role.
+Get your workspace id, then set the address of the table:
 
-`POST /v1/pats`
-
-```json
-{
-  "name": "CI deploy",
-  "scopes": ["workflow:read", "workflow:run"]
-}
+```bash
+curl -sS "$AR_API/v1/me" -H "Authorization: Bearer $AR_TOKEN"
+export TENANT_ID="YOUR_TENANT_ID"
+export ROWS="$AR_API/v1/tenant-data/tenants/$TENANT_ID/databases/db_sales_crm/tables/items/rows"
 ```
 
-**What you should see:** a `201` response with the `token` (shown **once**) and `metadata` about the key, including its `id` and `scopes`. A token can never have more permissions than the person who created it.
+Insert two rows:
+
+```bash
+curl -sS -X POST "$ROWS" \
+  -H "Authorization: Bearer $AR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"rows": [{"title": "Call Alex"}, {"title": "Send quote"}]}'
+```
+
+**What you should see:** `201` with `"inserted": 2`. The rows in the answer hold only the columns that were written, not the new `id`.
+
+Find a row to get its `id`:
+
+```bash
+curl -sS -G "$ROWS" \
+  -H "Authorization: Bearer $AR_TOKEN" \
+  --data-urlencode 'where={"and":[{"column":"title","op":"eq","value":"Send quote"}]}' \
+  --data-urlencode 'order_by=title:asc'
+```
+
+**What you should see:** `rows`, `count`, and `has_more`. One call returns at most 100 rows.
+
+Update one row. Put only the primary key in `by_primary_key`:
+
+```bash
+curl -sS -X PATCH "$ROWS" \
+  -H "Authorization: Bearer $AR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"by_primary_key": {"id": "ROW_ID"}, "set": {"title": "Quote sent"}}'
+```
+
+**What you should see:** `"updated_count": 1`.
 
 ---
 

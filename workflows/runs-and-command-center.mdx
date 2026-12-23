@@ -1,9 +1,9 @@
 ---
-title: Runs and observability
-description: Start a run, follow it step by step, control it, and understand why a step failed or was skipped.
+title: Run lifecycle
+description: Start a run, pause, resume, or stop it, and understand why a step failed or was skipped.
 ---
 
-A **run** is one execution of a workflow. This page explains how runs start, what the run panel shows, how to control a run, and how to read step statuses.
+A **run** is one execution of a workflow. This page explains how runs start, how to control a run, and how to read step statuses.
 
 **Who this is for:** anyone who runs or supports workflows.
 
@@ -25,25 +25,15 @@ Each trigger chooses which version it runs: **Draft**, **Last published**, or a 
 
 ## Watch a run
 
-Open the workflow in Workflow Studio and expand **Run logs and metrics** at the bottom. Pick a run from the **Runs** list on the left (filter it with **All**, **Running** or **Failed**). The run panel has these tabs:
-
-<Frame caption="The Events tab of a finished run: one row per step, with the step's output when you expand it">
-  <img src="/images/workflows/runs-events-tab.png" alt="The run panel for a successful run with the Events, Timeline, Context, Full Logs and Dry Run tabs. The Events tab lists three steps, Draft the summary, Approve the refund and Record the decision, each with a green check and its start and end time. Record the decision is expanded and shows its output" />
-</Frame>
-
-- **Events**: a log of every step: started, tool result, model output, failure, pause. It updates live while the run is active.
-- **Timeline**: a bar for every step so you can see where time went. See [Execution timeline](/workflows/execution-timeline).
-- **Context**: the run's details and a graph of the steps in the order they ran.
-- **Full Logs**: the complete log lines for the run.
-- **Dry Run**: the latest [dry-run](/workflows/dry-run) result for the current canvas (not a replay of the selected run).
-
-For a step that ran an agent or a model, click **Watch LLM** to replay what it generated.
-
-Runs that wait for a person also appear in [Command Center](/workflows/command-center), which lists runs across the whole workspace.
+| To | Open |
+|---|---|
+| Read one run step by step | The [run panel](/workflows/execution-timeline) in Workflow Studio: **Events**, **Timeline**, **Context**, **Full Logs** |
+| Answer tasks and control runs that are in progress | [Command Center](/workflows/command-center) |
+| Find any run with filters | The [Runs](/platform/operate) page |
 
 ## Control a run
 
-In Studio, use the buttons next to **Run** while a run is selected. In Command Center, use the buttons on the run's row. The API takes the same commands.
+In Studio, use the buttons next to **Run** while a run is selected. In Command Center and on the **Runs** page, use the buttons on the run's row. The API takes the same commands.
 
 | Control | Effect |
 |---|---|
@@ -84,13 +74,11 @@ Fix the cause (model, credential, tool arguments), then start a **new run**. See
 
 There is no separate replay command. Open the run in Studio and read **Events**. Through the API, page through `GET /v1/workflows/{id}/runs/{runID}/events`.
 
-## Analytics
+## Analytics and credits
 
 The **Analytics** page shows workspace-wide numbers: live and recent runs, success rate, steps run, credits used, and usage over time. See [Analytics](/platform/analytics).
 
-## Credits
-
-Model tokens, tool calls, and workflow steps use credits according to your plan. Usage appears on the Analytics page and in billing. See [Billing and credits](/platform/billing-and-credits).
+Model tokens, tool calls, and workflow steps use credits according to your plan. See [Billing and credits](/platform/billing-and-credits).
 
 ## Common problems
 

@@ -26,7 +26,7 @@ A run that fails is **finished**. You cannot resume it or retry it from the fail
     You should see one step marked **Failed**. The run's reason (for example **MCP tool error**, **LLM request failed**, or **Insufficient credits**) is shown in Command Center.
   </Step>
   <Step title="Read the error">
-    Click the failed step in the **Events** tab and read its error message. Steps marked **Cancelled** or **Skipped · Blocked** are only a result of the failure; see [Runs and observability](/workflows/runs-and-command-center#failure-handling).
+    Click the failed step in the **Events** tab and read its error message. Steps marked **Cancelled** or **Skipped · Blocked** are only a result of the failure; see [Run lifecycle](/workflows/runs-and-command-center#failure-handling).
   </Step>
   <Step title="Fix the cause">
     Common causes: a wrong model or provider key, a connection that needs reconnecting, wrong tool arguments, or no credits. See [Troubleshooting](/platform/troubleshooting#a-run-failed).
@@ -67,6 +67,6 @@ An agent that hands work to other agents can stop without handing off or finishi
 
 ## Next steps
 
-- [Runs and observability](/workflows/runs-and-command-center)
+- [Run lifecycle](/workflows/runs-and-command-center)
 - [Command Center](/workflows/command-center)
 - [Troubleshooting](/platform/troubleshooting)

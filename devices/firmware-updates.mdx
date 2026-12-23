@@ -6,7 +6,7 @@ description: Sign firmware with your own key, upload it, and roll it out to your
 
 Over-the-air (OTA) updates replace the firmware of boards that are already in the field. You build the image, sign it on your own computer, upload it, and start a **rollout** to a group of devices. AgentRuntime offers the update to each board over its connection, in stages, and stops on its own when too many boards fail.
 
-Firmware updates work with the [Arduino library](/devices/arduino-library) on ESP32 boards. Raspberry Pi Pico boards and `agentruntime connect` (Linux, Raspberry Pi) do not take OTA updates; `agentruntime connect` is updated by its own package.
+Firmware updates work with the [Arduino library](/devices/arduino-library) on ESP32 boards. Raspberry Pi Pico boards and `agentruntime connect` (Linux, Raspberry Pi) do not take OTA updates; `agentruntime connect` is part of the command-line tool, which you update with `agentruntime upgrade`.
 
 ## How it stays safe
 
@@ -23,7 +23,7 @@ The board downloads the image from `router.agentruntime.io`, the same host and c
 
 ## 1. Make a signing key
 
-Do this once, on the computer where you build firmware. You need the AgentRuntime CLI in the release after 0.7.1 or later ([install it](/devices/local-mcp-servers#install-the-cli) or run `agentruntime upgrade`), signed in with `agentruntime login`.
+Do this once, on the computer where you build firmware. You need the AgentRuntime CLI version 0.10.0 or later ([install it](/devices/local-mcp-servers#install-the-cli) or run `agentruntime upgrade`), signed in with `agentruntime login`.
 
 ```bash
 agentruntime firmware keygen --out ./keys

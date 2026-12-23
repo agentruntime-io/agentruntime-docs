@@ -1,0 +1,160 @@
+---
+title: AgentRuntime CLI
+sidebarTitle: CLI overview
+description: Install the agentruntime command line, sign in, run your first commands and manage profiles.
+---
+
+The AgentRuntime CLI is a command-line client for your workspace. It is one program with no runtime to install, for Windows, macOS and Linux (amd64 and arm64). The source and releases are public at [agentruntime-io/agentruntime-cli](https://github.com/agentruntime-io/agentruntime-cli).
+
+Use it when you want to:
+
+- run workflows and answer approval tasks from a terminal or a script
+- give secrets to a program without a `.env` file, see [Use secrets in scripts and CI](/secrets/use-in-scripts-and-ci)
+- connect a computer's local MCP servers, see [Local MCP servers](/devices/local-mcp-servers)
+- sign and upload device firmware, see [Firmware updates](/devices/firmware-updates)
+- call any [Platform MCP](/api/platform-mcp) tool by name
+
+These pages describe version 0.12.0. Run `agentruntime version` to see yours.
+
+## Install
+
+<Tabs>
+  <Tab title="Windows (PowerShell)">
+    ```powershell
+    irm https://github.com/agentruntime-io/agentruntime-cli/releases/latest/download/install.ps1 | iex
+    ```
+
+    Installs to `%LOCALAPPDATA%\agentruntime\bin` and adds that folder to your user `PATH`. Open a new terminal afterwards.
+  </Tab>
+  <Tab title="macOS">
+    ```bash
+    curl -fsSL https://github.com/agentruntime-io/agentruntime-cli/releases/latest/download/install.sh | sh
+    ```
+
+    Installs to `~/.local/bin`. If that folder is not on your `PATH`, the installer prints the line to add to `~/.zshrc`.
+  </Tab>
+  <Tab title="Linux">
+    ```bash
+    curl -fsSL https://github.com/agentruntime-io/agentruntime-cli/releases/latest/download/install.sh | sh
+    ```
+
+    Installs to `~/.local/bin`. If that folder is not on your `PATH`, the installer prints the line to add to your shell profile. It needs `curl` or `wget`, and `sha256sum` or `shasum`.
+  </Tab>
+</Tabs>
+
+The installers need no admin rights and check a SHA-256 checksum. They install two names, `agentruntime` and the short alias `agent`. At the end you see the installed version.
+
+To change what the installer does, set these environment variables before you run it:
+
+| Variable | What it does |
+|----------|--------------|
+| `AGENTRUNTIME_VERSION` | Installs one release, for example `v0.12.0` |
+| `AGENTRUNTIME_INSTALL_DIR` | Installs to another folder |
+| `AGENTRUNTIME_NO_MODIFY_PATH` | Windows only. Set to `1` to leave your `PATH` as it is |
+
+## Sign in
+
+You sign in with a personal access token (PAT), which the Console calls an API key. In the [Console](https://console.agentruntime.io), open **Settings → API keys** and click **Create API key**. Copy the key, then run:
+
+```bash
+agentruntime login
+```
+
+Paste the key at the hidden prompt. The CLI checks it, prints `Logged in to workspace` with your workspace name, and saves it.
+
+In a script, set the key in the environment and skip `login`:
+
+```bash
+export AGENTRUNTIME_PAT=pat_YOUR_TOKEN
+agentruntime whoami
+```
+
+In PowerShell, use `$env:AGENTRUNTIME_PAT = "pat_YOUR_TOKEN"`. You can also pipe a key into `agentruntime login --with-token`.
+
+### Sign in with a code
+
+Use a device code when you do not want a long-lived key on a machine, for example on a server you reached over SSH.
+
+```bash
+agentruntime login --device --ref 'workspace/live/*'
+```
+
+The CLI prints an address and a short code. Open the address in a browser, sign in to the Console, check the request and approve it. The CLI then saves a short-lived key.
+
+<Warning>
+  This key can only fetch secrets. It is for `secrets run`, `get`, `check` and `render`, not for `whoami` or `workflows`. Approve a code only if you started it from your own terminal.
+</Warning>
+
+For the options, and for signing in from GitHub Actions with no stored key, see [Use secrets in scripts and CI](/secrets/use-in-scripts-and-ci).
+
+## First commands
+
+```bash
+agentruntime whoami                      # workspace, user and projects
+agentruntime workflows list              # your workflows and their ids
+agentruntime run <workflow-id> --wait    # start a run and wait
+agentruntime tasks list                  # approval tasks waiting for someone
+```
+
+`run --wait` returns when the run completes, fails or stops at an approval step. The exit code tells a script which:
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | Completed, or still running |
+| `1` | Failed, stopped or another error |
+| `2` | The command was written wrongly |
+| `3` | Waiting for approval |
+
+To approve, run `agentruntime approve <workflow-id> <run-id> <task-id>`. You see what you are approving and are asked to confirm.
+
+## Profiles and settings
+
+A profile is a saved address and key. Use one for each workspace you work with.
+
+```bash
+agentruntime login --profile work
+agentruntime profile list
+agentruntime profile use work
+agentruntime profile remove work
+agentruntime profile path            # where the file is
+```
+
+Each setting is taken from the first place that has it: a flag, then an environment variable, then the saved profile, then the default.
+
+| Setting | Flag | Environment variable |
+|---------|------|----------------------|
+| Key | `--pat` | `AGENTRUNTIME_PAT` |
+| Platform MCP address | `--url` | `AGENTRUNTIME_MCP_URL` |
+| Profile | `--profile` | `AGENTRUNTIME_PROFILE` |
+| API address (secrets and sign-in commands) | `--api-url` | `AGENTRUNTIME_API_URL` |
+| Config file | none | `AGENTRUNTIME_CONFIG` |
+
+The default address is `https://mcp.agentruntime.io/mcp`. The API address is worked out from it, so you rarely set either.
+
+Profiles are saved in `agentruntime/config.json` in your user config folder. `agentruntime logout` removes the key from the profile (`--all` for every profile). It does not revoke the key: revoke it in the Console.
+
+## Upgrade
+
+```bash
+agentruntime upgrade --check          # is there a newer release?
+agentruntime upgrade                  # install the latest
+agentruntime upgrade --version v0.12.0
+```
+
+## Common problems
+
+| Problem | What to try |
+|---------|-------------|
+| `agent` starts another program | Another tool, such as the Cursor CLI, also uses the name `agent`. The one that comes first on your `PATH` wins. Use `agentruntime`, which is always this CLI. |
+| The terminal cannot find `agentruntime` | Open a new terminal. On macOS or Linux, add `~/.local/bin` to your `PATH`. |
+| `not logged in` | Run `agentruntime login`, or set `AGENTRUNTIME_PAT`. |
+| The wrong workspace shows in `whoami` | `AGENTRUNTIME_PAT` overrides the saved profile. Check it, then check `agentruntime profile list`. |
+| `your short-lived key expired` | Sign in again with `login --device`. |
+| A command refuses to send a key to another host | A short-lived key goes only to the server that issued it. Check `--api-url`, `AGENTRUNTIME_API_URL` and `AGENTRUNTIME_MCP_URL`. |
+| `timed out` | Raise the limit, for example `--timeout 15m`. The default is 6 minutes. |
+
+## Next steps
+
+- [CLI command reference](/cli/commands)
+- [Use secrets in scripts and CI](/secrets/use-in-scripts-and-ci)
+- [Platform MCP](/api/platform-mcp)

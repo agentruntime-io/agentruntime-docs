@@ -1,25 +1,23 @@
 openapi: 3.1.0
 info:
   title: AgentRuntime API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     ## Overview
 
-    The AgentRuntime API lets you **register, execute, monitor, and manage AI agent workflows**
-    programmatically. Workflows are defined as directed acyclic graphs (DAGs) whose steps can call
-    MCP tool servers, invoke LLMs, pause for human review, or run sandboxed Lua transforms.
-
+    The AgentRuntime API lets your code create and run workflows, approve human tasks, work with
+    databases and files, and manage triggers, connections, MCP servers, and agents.
 
     ## Authentication
 
-    All endpoints require a Bearer token passed in the `Authorization` header:
+    Send a personal access token (PAT) as a Bearer token:
 
     ```
-    Authorization: Bearer <your-api-key>
+    Authorization: Bearer pat_YOUR_TOKEN
     ```
 
-    Obtain your API key from the AgentRuntime dashboard or waitlist onboarding email.
-
+    Create one in the Console under **Settings → API keys**. A token belongs to one workspace, so you
+    send no workspace header. Each operation names the scope it needs. Your role must also allow the call.
 
     ## Base URL
 
@@ -27,62 +25,35 @@ info:
     https://api.agentruntime.io
     ```
 
+    ## Request and response format
 
-    ## Request / Response format
+    Bodies are JSON. Dates are ISO 8601 strings.
 
-    All request and response bodies are `application/json`. Dates are ISO 8601 strings.
+    ## Run states and commands
 
-
-    ## Async execution model
-
-    Workflow execution is **asynchronous**. `POST /workflows/{id}/command` with `"start"` returns
-    the initial run state immediately — the workflow continues running in the background. Use the
-    WebSocket stream (`GET /workflows/{id}/stream`) or poll `GET /workflows/{id}/runs` to track
-    progress.
-
-
-    ## Step types
-
-    | Type | What it does |
-    |------|-------------|
-    | `mcp` | Calls a tool on an MCP server |
-    | `lua` | Runs a sandboxed Lua script inline — no external round-trip |
-    | `llm` | Sends a prompt to an LLM and captures the response |
-    | `human` | Pauses the workflow until a person submits a decision |
-    | `agent` | Hands work to an agent |
-    | `for_each` | Runs a group of steps once for each item in a list |
-    | `while` | Repeats a group of steps until a condition is met |
-    | `workflow` | Runs another workflow as a step |
-    | `external_agent` | Hands work to an agent that runs outside AgentRuntime |
-
+    You send the `stop` command to end a run. The run then reads as `stopped` in its summary. The same
+    state has a different word in each answer: a finished run is `succeeded` in the summary and
+    `completed` in the run context and in run lists.
 
     ## Template variables
 
-    Step arguments can reference upstream results and the workflow's input payload:
-
     ```
-    {{steps.<step-id>.result.<field>}}   — result of a completed upstream step
-    {{input.<field>}}                    — value from the workflow start payload
+    {{steps.<step-id>.result.<field>}}   result of a completed upstream step
+    {{input.<field>}}                    value from the run input
     ```
 
-    An `llm` step's text is in `{{steps.<step-id>.result.text}}`, not in `{{steps.<step-id>.result}}`.
+    An `llm` step's text is in `{{steps.<step-id>.result.text}}`.
 
-    Parallel execution emerges automatically: steps whose `depends_on` are all satisfied run
-    concurrently without any extra configuration.
+    ## Errors
 
-
-    ## Error handling
-
-    All errors return a JSON body with `error` (human-readable) and optional `code` (machine-readable).
-    HTTP status codes follow REST conventions: 400 Bad Request, 401 Unauthorized, 404 Not Found,
-    409 Conflict, 422 Unprocessable Entity, 500 Internal Server Error.
-
+    Errors are JSON with an `error` field, often with `message`. Common statuses: 400 bad request,
+    401 not signed in, 402 not enough credits, 403 not allowed, 404 not found, 409 conflict,
+    422 validation error, 429 too many requests.
 
     ## Rate limits
 
-    Rate limits are applied per API key. The `X-RateLimit-Remaining` and `X-RateLimit-Reset`
-    headers are included in every response.
-
+    Some operations limit how fast you can call them and answer 429. When the answer has a
+    `Retry-After` header, wait that many seconds before you retry. Otherwise back off and retry.
 
   contact:
     email: hello@agentruntime.io
@@ -98,184 +69,100 @@ servers:
 tags:
   - name: Workflows
     description: |
-      Create, update, and delete workflow definitions. A workflow is a named, versioned JSON graph
-      of steps. Definitions are immutable once a run is active — update the definition to create a
-      new version.
+      Create, change, publish, and archive workflows. A workflow has one Live copy (the draft in the
+      Console) and optional numbered published versions.
   - name: Execution
-    description: |
-      Trigger and control workflow runs. Use `POST /command` to start, pause, resume, or cancel.
-      Use `GET /stream` for a WebSocket connection that pushes real-time events as the workflow executes.
+    description: Start and control runs, and watch them live.
   - name: Runs
-    description: |
-      Query run history, event logs, context, and summaries. Every action in a run produces an
-      immutable event — use the event log for debugging and audit.
-
-
-      **Status words.** The same run state has a different word in each answer. The run summary
-      says `succeeded` (and `running`, `paused`, `failed`, `stopped`). The run context says
-      `completed` (and `running` or `failed`). Run lists say `completed`.
+    description: Read run history, event logs, context, and summaries.
   - name: Tasks
+    description: Human tasks. A run waits at a `human` step until someone approves or rejects.
+  - name: Databases
     description: |
-      Human-in-the-loop (HITL) task management. When a workflow reaches a `human` step it
-      pauses and creates a pending task. Submit a decision to resume execution.
-  - name: MCP Tools
-    description: List tool definitions discovered from registered MCP servers.
-  - name: Builtin Tools
-    description: |
-      Query metadata about built-in tool capabilities provided by the runtime itself
-      (LLM invocation, human tasks, etc.).
+      Your workspace's databases and rows. `mcp:read` and `mcp:write` keys reach every database. A
+      `data:rows` key reaches only what its rules list.
+  - name: Files
+    description: Work files. Uploading takes three calls (presign, send the bytes, confirm).
+  - name: Triggers
+    description: Start workflows from schedules, apps, signed HTTP calls, workspace events, or phone calls.
+  - name: Connections
+    description: Stored credentials for other services.
+  - name: MCP
+    description: MCP servers, instances, config profiles, and tools.
+  - name: Agents
+    description: Agent definitions.
+  - name: Billing
+    description: Read-only billing and usage.
+  - name: Account
+    description: Who you are, and your API keys.
 
 components:
   securitySchemes:
     BearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
-      description: |
-        API key obtained from the AgentRuntime dashboard. Pass as
-        `Authorization: Bearer <key>` on every request.
+      description: A personal access token from the Console (Settings, API keys).
 
   schemas:
     Error:
       type: object
       required: [error]
       properties:
-        error:
-          type: string
-          description: Human-readable description of what went wrong.
-          example: "workflow not found"
-        code:
-          type: string
-          description: Machine-readable error code for programmatic handling.
-          example: "NOT_FOUND"
-      example:
-        error: "workflow not found"
-        code: "NOT_FOUND"
-
+        error: { type: string, description: A code or a short description. }
+        message: { type: string }
     Workflow:
       type: object
-      required: [id, name, definition]
-      description: |
-        A saved workflow definition. The `definition` field holds the full JSON graph (steps,
-        dependencies, step configuration). Definitions are versioned — each `PUT` or `PATCH`
-        increments `version`.
+      additionalProperties: true
       properties:
-        id:
-          type: string
-          description: Unique workflow identifier, assigned on creation.
-          example: wf_01hw3k9x4v8m
-        name:
-          type: string
-          description: Human-readable name. Used in URLs and run logs.
-          example: customer-support-v2
-        description:
-          type: string
-          description: Optional longer description shown in the dashboard.
-          example: "Routes support tickets, drafts replies with GPT-4o, escalates on low confidence."
-        definition:
-          type: object
-          description: |
-            Full workflow graph definition. Must include `tenant_id`, `workflow_id`, and a
-            `steps` array. See the Workflow Graph Schema for the full specification.
-          example:
-            tenant_id: "acme-corp"
-            workflow_id: "customer-support-v2"
-            steps:
-              - id: "classify"
-                type: "mcp"
-                name: "Classify intent"
-                tool_name: "classify_ticket"
-                tool_args:
-                  text: "{{input.message}}"
-                server_url: "https://tools.acme.com/mcp"
-                timeout_s: 10
-              - id: "draft-reply"
-                type: "llm"
-                name: "Draft reply"
-                model: "gpt-4o-mini"
-                prompt: "You are a support agent. Ticket: {{input.message}}. Category: {{steps.classify.result.category}}. Write a helpful reply."
-                depends_on: ["classify"]
-              - id: "human-review"
-                type: "human"
-                name: "Agent review"
-                task_type: "reply_approval"
-                task_payload:
-                  draft: "{{steps.draft-reply.result.text}}"
-                  category: "{{steps.classify.result.category}}"
-                depends_on: ["draft-reply"]
-        created_at:
-          type: string
-          format: date-time
-          example: "2026-01-15T09:30:00Z"
-        updated_at:
-          type: string
-          format: date-time
-          example: "2026-03-22T14:12:00Z"
-        version:
-          type: integer
-          description: Increments on every update. Useful for cache-busting and auditing.
-          example: 3
-
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        graph: { type: object, description: The steps. See the workflow JSON cookbook. }
+        run_setup: { type: object }
+        project_id: { type: string }
+        owner_id: { type: string }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     WorkflowCreate:
       type: object
-      required: [name, definition]
-      description: Payload for creating or replacing a workflow definition.
+      required: [name]
       properties:
-        name:
-          type: string
-          example: customer-support-v2
-        description:
-          type: string
-          example: "Routes support tickets, drafts replies with GPT-4o, escalates on low confidence."
-        definition:
-          type: object
-          description: Full workflow graph. See the Workflow type for a full example.
-
+        name: { type: string }
+        description: { type: string }
+        project_id: { type: string }
+        graph: { type: object }
+      example:
+        name: hello-api
+        graph:
+          steps:
+            - id: ping
+              type: lua
+              name: Echo input
+              script: return { message = "ok", input = input }
+              timeout_s: 10
+    WorkflowUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        graph: { type: object }
+        run_setup: { type: object }
+        base_revision: { description: The revision you last read. }
     WorkflowRun:
       type: object
-      description: |
-        Represents a single execution of a workflow. Runs are immutable once completed.
-        `status` progresses through `pending → running → paused / completed / failed / cancelled`.
+      additionalProperties: true
+      description: One run, as run lists return it.
       properties:
-        id:
-          type: string
-          description: Unique run identifier.
-          example: run_01hw3k9x4v8m
-        workflow_id:
-          type: string
-          example: wf_01hw3k9x4v8m
-        status:
-          type: string
-          enum: [pending, running, paused, completed, failed, cancelled]
-          description: |
-            - `pending`: accepted but not yet dispatched
-            - `running`: actively executing steps
-            - `paused`: execution halted (manual pause or awaiting human task)
-            - `completed`: all steps finished successfully
-            - `failed`: one or more steps failed with no remaining retries
-            - `cancelled`: stopped via a cancel command
-          example: running
-        started_at:
-          type: string
-          format: date-time
-          example: "2026-04-10T11:00:00Z"
-        completed_at:
-          type: string
-          format: date-time
-          nullable: true
-          example: null
-        inputs:
-          type: object
-          description: The input payload provided when the run was started.
-          example:
-            message: "I need help cancelling my subscription"
-            customer_id: "cust_8821"
-        outputs:
-          type: object
-          description: Outputs produced by the final step(s) of the run.
-          nullable: true
-          example: null
-
+        run_id: { type: string }
+        tenant_id: { type: string }
+        workflow_id: { type: string }
+        status: { type: string }
+        triggered_by: { type: string }
+        trigger_id: { type: string }
+        error: { type: string }
+        failure_code: { type: string }
+        failed_step_id: { type: string }
     RunEvent:
       type: object
       description: |
@@ -322,555 +209,437 @@ components:
 
     PendingTask:
       type: object
-      description: |
-        A human-in-the-loop task waiting for a decision. Created when a workflow reaches a
-        `human` step. The workflow run stays in `paused` state until the task is completed.
+      additionalProperties: true
       properties:
-        id:
-          type: string
-          example: task_01hw3k9x4v8m
-        run_id:
-          type: string
-          example: run_01hw3k9x4v8m
-        workflow_id:
-          type: string
-          example: wf_01hw3k9x4v8m
-        task_type:
-          type: string
-          description: Identifier for the type of review required, as defined in the workflow step.
-          example: reply_approval
-        prompt:
-          type: string
-          description: Instructions shown to the human reviewer. Derived from the step's `task_payload`.
-          example: "Please review the AI-drafted support reply before sending."
-        context:
-          type: object
-          description: |
-            The full `task_payload` from the workflow step, with template variables resolved
-            against the run's current context.
-          example:
-            draft: "Hi! I can help you cancel your subscription. Please visit account settings → Billing → Cancel Plan."
-            category: "billing"
-            confidence: 0.94
-        created_at:
-          type: string
-          format: date-time
-          example: "2026-04-10T11:00:02.001Z"
-
-    Credential:
+        id: { type: string }
+        task_id: { type: string }
+        run_id: { type: string }
+        workflow_id: { type: string }
+        step_id: { type: string }
+        task_type: { type: string }
+        status: { type: string }
+        payload: { type: object }
+    Database:
       type: object
-      description: |
-        A stored MCP credential (API key, OAuth token, etc.). The secret value is write-only —
-        it is stored in HashiCorp Vault and never returned in API responses.
+      additionalProperties: true
       properties:
-        id:
-          type: string
-          example: cred_01hw3k9x4v8m
-        name:
-          type: string
-          description: Human-readable label for this credential.
-          example: "Acme CRM API Key"
-        mcp_id:
-          type: string
-          description: The MCP server instance this credential is scoped to.
-          example: "mcp_acme_crm"
-        created_at:
-          type: string
-          format: date-time
-          example: "2026-02-01T08:00:00Z"
-
-    Tool:
+        id: { type: string }
+        tenant_id: { type: string }
+        database_key: { type: string }
+        database_name: { type: string }
+        status: { type: string }
+        current_schema_version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WorkFile:
       type: object
-      description: |
-        Metadata about a tool available to workflows. For MCP tools, `mcp_id` identifies
-        the source server. For builtin tools, `mcp_id` is omitted.
       properties:
-        name:
-          type: string
-          description: Tool identifier used in `tool_name` fields of `mcp` steps.
-          example: classify_ticket
-        description:
-          type: string
-          description: Human-readable description of what the tool does.
-          example: "Classifies a support ticket into a category and returns a confidence score."
-        input_schema:
-          type: object
-          description: JSON Schema for the tool's input arguments.
-          example:
-            type: object
-            required: [text]
-            properties:
-              text:
-                type: string
-                description: "The ticket text to classify."
-        mcp_id:
-          type: string
-          description: The MCP server this tool belongs to. Omitted for builtin tools.
-          example: mcp_acme_crm
+        id: { type: string }
+        tenantId: { type: string }
+        uploadedBy: { type: string }
+        filename: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer }
+        storageKey: { type: string }
+        metadata: { type: object }
+        createdAt: { type: string, format: date-time }
+    Trigger:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string }
+        workflow_id: { type: string }
+        name: { type: string }
+        enabled: { type: boolean }
+        status: { type: string, description: "`active`, `paused`, `needs_owner`, or `needs_attention`." }
+        kind: { type: string }
+        event: { type: string }
+        filter: { type: object }
+        config: { type: object }
+        version: {}
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TriggerFire:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string }
+        trigger_id: { type: string }
+        event_type: { type: string }
+        status: { type: string }
+        reason: { type: string }
+        run_id: { type: string }
+        can_replay: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Agent:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string }
+        display_name: { type: string }
+        description: { type: string }
+        instructions: { type: string }
+        model: { type: object }
+        enabled: { type: boolean }
+        created_at: { type: string }
+        updated_at: { type: string }
 
   responses:
     Unauthorized:
-      description: Missing or invalid Bearer token.
+      description: Missing or invalid token.
       content:
         application/json:
-          schema:
-            $ref: "#/components/schemas/Error"
-          example:
-            error: "unauthorized"
-            code: "UNAUTHORIZED"
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "unauthorized" }
+    Forbidden:
+      description: Your role or the token's scopes do not allow this.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "insufficient scopes" }
     NotFound:
-      description: The requested resource does not exist.
+      description: It does not exist, or you cannot see it.
       content:
         application/json:
-          schema:
-            $ref: "#/components/schemas/Error"
-          example:
-            error: "workflow not found"
-            code: "NOT_FOUND"
-    UnprocessableEntity:
-      description: The request body is valid JSON but fails business validation.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/Error"
-          example:
-            error: "workflow definition is missing required field: steps"
-            code: "VALIDATION_ERROR"
-    InternalError:
-      description: Unexpected server error.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/Error"
-          example:
-            error: "internal server error"
-            code: "INTERNAL_ERROR"
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "not found" }
 
 security:
   - BearerAuth: []
 
 paths:
-  # ── Workflows ──────────────────────────────────────────────────────────────
   /v1/workflows:
     get:
-      tags: [Workflows]
-      summary: List workflows
+      operationId: listWorkflows
+      tags: ["Workflows"]
+      summary: "List workflows"
       description: |
-        Returns all workflow definitions for the authenticated project, ordered by `updated_at`
-        descending. Definitions include the full graph — use this to inspect step configuration
-        or check the current version number before running.
+        Scope: `workflow:read`.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string }, description: "`page_info.next_cursor` of the previous page." }
+        - { name: archived, in: query, schema: { type: string, enum: [only] }, description: "`only` lists archived workflows." }
+        - { name: include_templates, in: query, schema: { type: boolean } }
+        - { name: owner_id, in: query, schema: { type: string } }
       responses:
         "200":
-          description: Array of workflow definitions.
+          description: "Success."
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  workflows:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Workflow"
-              example:
-                workflows:
-                  - id: wf_01hw3k9x4v8m
-                    name: customer-support-v2
-                    description: "Routes support tickets and drafts replies."
-                    version: 3
-                    created_at: "2026-01-15T09:30:00Z"
-                    updated_at: "2026-03-22T14:12:00Z"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Workflow" } }, page_info: { type: object, properties: { next_cursor: { type: string }, has_more: { type: boolean } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
-      tags: [Workflows]
-      summary: Create a workflow
+      operationId: createWorkflow
+      tags: ["Workflows"]
+      summary: "Create a workflow"
       description: |
-        Creates a new workflow definition. The `definition` must include `tenant_id`,
-        `workflow_id`, and a non-empty `steps` array. Each step requires `id`, `type`, and
-        `name`, plus type-specific required fields:
-
-        - `mcp` requires `tool_name` and an `instance_id` (or a `server_url`)
-        - `llm` requires `model` and `prompt`
-        - `human` requires `task_type`
-        - `lua` requires `script` (max 64 KB)
-
-        Returns `201 Created` with the saved workflow including its assigned `id`.
+        Scope: `workflow:edit`. Send the steps in `graph`.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/WorkflowCreate"
-            example:
-              name: customer-support-v2
-              description: "Routes support tickets, drafts replies, escalates on low confidence."
-              definition:
-                tenant_id: "acme-corp"
-                workflow_id: "customer-support-v2"
-                steps:
-                  - id: "classify"
-                    type: "mcp"
-                    name: "Classify intent"
-                    tool_name: "classify_ticket"
-                    tool_args:
-                      text: "{{input.message}}"
-                    server_url: "https://tools.acme.com/mcp"
-                    timeout_s: 10
-                  - id: "draft-reply"
-                    type: "llm"
-                    name: "Draft reply"
-                    model: "gpt-4o-mini"
-                    prompt: "Ticket: {{input.message}}. Category: {{steps.classify.result.category}}. Write a helpful reply."
-                    depends_on: ["classify"]
-                  - id: "human-review"
-                    type: "human"
-                    name: "Agent review"
-                    task_type: "reply_approval"
-                    task_payload:
-                      draft: "{{steps.draft-reply.result.text}}"
-                    depends_on: ["draft-reply"]
+            schema: { $ref: "#/components/schemas/WorkflowCreate" }
       responses:
         "201":
-          description: Workflow created successfully.
+          description: "The new workflow."
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/Workflow"
-              example:
-                id: wf_01hw3k9x4v8m
-                name: customer-support-v2
-                version: 1
-                created_at: "2026-04-10T10:00:00Z"
-                updated_at: "2026-04-10T10:00:00Z"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "422":
-          $ref: "#/components/responses/UnprocessableEntity"
-        "500":
-          $ref: "#/components/responses/InternalError"
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "400": { description: "The body is not valid, or `name` is missing." }
+        "422": { description: "The graph did not pass validation." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v1/workflows/{id}:
     parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-        description: Workflow ID returned by `POST /workflows`.
-        example: wf_01hw3k9x4v8m
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
     get:
-      tags: [Workflows]
-      summary: Get a workflow
-      description: Returns the full workflow definition including the current graph and version number.
+      operationId: getWorkflow
+      tags: ["Workflows"]
+      summary: "Get a workflow"
+      description: |
+        Returns the Live copy unless you name a version. Scope: `workflow:read`.
+      parameters:
+        - { name: version, in: query, schema: { type: string }, description: "`live` (default), `published`, or a version number." }
       responses:
         "200":
-          description: Workflow definition.
+          description: "Success."
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/Workflow"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Workflows]
-      summary: Partially update a workflow
+      operationId: updateWorkflow
+      tags: ["Workflows"]
+      summary: "Update a workflow"
       description: |
-        Updates only the fields provided. Useful for changing the `description` or `name`
-        without replacing the full `definition`. Increments `version` if `definition` is included.
+        Changes the Live copy. Send only the fields you want to change. Send `base_revision` to avoid
+        overwriting someone else's save. Scope: `workflow:edit`.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/WorkflowCreate"
-            example:
-              description: "Updated description — now includes sentiment analysis."
+            schema: { $ref: "#/components/schemas/WorkflowUpdate" }
       responses:
         "200":
-          description: Updated workflow.
+          description: "Success."
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/Workflow"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "409": { description: "`revision_conflict`: a newer revision exists. Nothing was saved." }
+        "422": { description: "The graph did not pass validation." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     delete:
-      tags: [Workflows]
-      summary: Delete a workflow
+      operationId: archiveWorkflow
+      tags: ["Workflows"]
+      summary: "Archive a workflow"
       description: |
-        Permanently deletes the workflow definition. Active runs are not affected and will
-        complete normally. Future runs cannot be started once the definition is deleted.
+        Archives the workflow. Needs the `project_admin` role or higher. Scope: `workflow:edit`.
       responses:
         "204":
-          description: Workflow deleted. No response body.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
+          description: "Archived. No body."
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
-  # ── Execution ──────────────────────────────────────────────────────────────
+  /v1/workflows/{id}/versions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
+    get:
+      operationId: listWorkflowVersions
+      tags: ["Workflows"]
+      summary: "List published versions"
+      description: |
+        Scope: `workflow:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: publishWorkflowVersion
+      tags: ["Workflows"]
+      summary: "Publish a version"
+      description: |
+        Freezes the current Live copy as a numbered version. Scope: `workflow:edit`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { note: { type: string } } }
+      responses:
+        "201":
+          description: "The workflow, with its published version number."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/workflows/{id}/validate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
+    post:
+      operationId: validateWorkflow
+      tags: ["Workflows"]
+      summary: "Validate a graph (dry run)"
+      description: |
+        Checks a graph without running it. `graph` is required. Scope: `workflow:run`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [graph], properties: { graph: { type: object }, params: { type: object }, payload: { type: object }, mock_step_outputs: { type: object } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: "`graph` is missing." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/workflows/{id}/command:
     parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-        example: wf_01hw3k9x4v8m
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
     post:
-      tags: [Execution]
-      summary: Execute a workflow command
+      operationId: sendWorkflowCommand
+      tags: ["Execution"]
+      summary: "Start, pause, resume, or stop a run"
       description: |
-        Sends a control command to a workflow. The `command` field determines the action:
-
-
-        **`start`** — Creates a new run. Pass `inputs` to provide the trigger payload; step
-        arguments can reference these values via `{{input.<field>}}`. Returns the new run object
-        with `status: "pending"` or `status: "running"`. Execution continues asynchronously —
-        subscribe to the WebSocket stream to follow progress.
-
-
-        **`pause`** — Halts dispatching of new steps for the specified `run_id`. In-flight steps
-        complete normally. The run moves to `status: "paused"`.
-
-
-        **`resume`** — Re-evaluates the graph from the current state and resumes dispatching
-        ready steps. The run moves back to `status: "running"`.
-
-
-        **`cancel`** — Terminates all in-flight steps and moves the run to `status: "cancelled"`.
-        This action is irreversible.
-
-
-        > **Tip:** Subscribe to `GET /workflows/{id}/stream` before sending `start` to capture
-        > all events from the beginning of the run.
+        Runs are asynchronous. `start` answers at once and the run continues in the background.
+        Follow it with the run summary or the event stream. Scope: `workflow:run`.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [command]
               properties:
                 command:
                   type: string
-                  enum: [start, pause, resume, cancel]
-                  description: The action to perform.
-                  example: start
-                inputs:
+                  enum: [start, pause, resume, stop]
+                  default: start
+                  description: The action to perform. `stop` is the command; the run it ends then reads `stopped`.
+                version:
+                  description: For `start`. `live` (default), `published`, or a version number.
+                  oneOf:
+                    - type: string
+                      enum: [live, published]
+                    - type: integer
+                params:
                   type: object
-                  description: |
-                    Input payload for the workflow run. Available in step arguments as
-                    `{{input.<field>}}`. Only used with the `start` command.
-                  example:
-                    message: "I need help cancelling my subscription"
-                    customer_id: "cust_8821"
-                    priority: "normal"
-                context:
-                  type: object
-                  description: |
-                    Session and user metadata attached to the run for tracking purposes.
-                    Not passed to steps — use `inputs` for data that steps need.
-                  example:
-                    session_id: "sess_abc123"
-                    user_id: "user_456"
-                    source: "web-chat"
-                run_id:
-                  type: string
-                  description: |
-                    Required for `pause`, `resume`, and `cancel` commands — identifies the
-                    specific run to act on.
-                  example: run_01hw3k9x4v8m
+                  properties:
+                    trigger_payload:
+                      type: object
+                      description: For `start`. The run input. Steps read it as `{{input.<field>}}`.
+                    trigger_steps:
+                      type: object
+                      description: For `start`. Optional input overrides, keyed by step id.
+                    run_id:
+                      type: string
+                      description: Required for `pause`, `resume`, and `stop`.
+                    mode:
+                      type: string
+                      enum: [immediate, graceful, force]
+                      default: immediate
+                      description: |
+                        For `stop`. `immediate` cancels calls in flight, `graceful` lets running steps finish,
+                        `force` is `immediate` retried until recorded.
             examples:
               start:
-                summary: Start a new run
                 value:
                   command: start
-                  inputs:
-                    message: "I need help cancelling my subscription"
-                    customer_id: "cust_8821"
-                  context:
-                    session_id: "sess_abc123"
-                    user_id: "user_456"
-              pause:
-                summary: Pause a running run
+                  params:
+                    trigger_payload:
+                      customer_id: cust_123
+              stop:
                 value:
-                  command: pause
-                  run_id: run_01hw3k9x4v8m
-              resume:
-                summary: Resume a paused run
-                value:
-                  command: resume
-                  run_id: run_01hw3k9x4v8m
-              cancel:
-                summary: Cancel a run
-                value:
-                  command: cancel
-                  run_id: run_01hw3k9x4v8m
+                  command: stop
+                  params:
+                    run_id: RUN_ID
+                    mode: graceful
       responses:
-        "200":
-          description: Command accepted. Returns current run state.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/WorkflowRun"
-              example:
-                id: run_01hw3k9x4v8m
-                workflow_id: wf_01hw3k9x4v8m
-                status: running
-                started_at: "2026-04-10T11:00:00Z"
-                completed_at: null
-                inputs:
-                  message: "I need help cancelling my subscription"
-                  customer_id: "cust_8821"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "422":
-          $ref: "#/components/responses/UnprocessableEntity"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /v1/workflows/{id}/stream:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-        example: wf_01hw3k9x4v8m
-      - name: run_id
-        in: query
-        schema:
-          type: string
-        description: |
-          Filter the stream to a specific run. If omitted, events for all runs of this workflow
-          are sent on the same connection.
-        example: run_01hw3k9x4v8m
-    get:
-      tags: [Execution]
-      summary: Real-time event stream (WebSocket)
-      description: |
-        Upgrades the connection to a **WebSocket**. The server pushes `RunEvent` objects as
-        JSON text frames as the workflow executes.
-
-
-        **Subscribe before starting** — open the WebSocket connection before calling
-        `POST /command` with `"start"` to ensure you receive all events from the beginning.
-
-
-        **Event types you will receive:**
-
-        | Type | When |
-        |------|------|
-        | `step_started` | A step has been dispatched |
-        | `step_completed` | A step finished successfully; `data.result` holds the output |
-        | `step_failed` | A step failed; `data.error` describes the failure |
-        | `human_task_created` | A `human` step created a pending task; run is now paused |
-        | `human_task_completed` | A human submitted a decision; run is resuming |
-        | `run_completed` | All steps finished; `data.outputs` holds the final outputs |
-        | `run_failed` | The run terminated with an error |
-        | `run_paused` | The run was paused via a pause command |
-        | `run_cancelled` | The run was cancelled |
-
-
-        **JavaScript example:**
-        ```js
-        const ws = new WebSocket(
-          'wss://api.agentruntime.io/v1/workflows/wf_01hw3k9x4v8m/stream?run_id=run_01hw3k9x4v8m',
-          [],
-          { headers: { Authorization: 'Bearer <your-api-key>' } }
-        );
-
-        ws.onmessage = (event) => {
-          const e = JSON.parse(event.data);
-          console.log(e.type, e.data);
-          if (e.type === 'run_completed') ws.close();
-        };
-        ```
-      responses:
-        "101":
-          description: WebSocket upgrade successful. Events will be pushed as JSON text frames.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  # ── Runs ───────────────────────────────────────────────────────────────────
-  /v1/workflows/{id}/runs:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-        example: wf_01hw3k9x4v8m
-      - name: limit
-        in: query
-        schema:
-          type: integer
-          default: 20
-          maximum: 100
-        description: Number of runs to return. Max 100.
-      - name: offset
-        in: query
-        schema:
-          type: integer
-          default: 0
-        description: Pagination offset.
-      - name: status
-        in: query
-        schema:
-          type: string
-          enum: [pending, running, paused, completed, failed, cancelled]
-        description: Filter by run status.
-    get:
-      tags: [Runs]
-      summary: List runs for a workflow
-      description: |
-        Returns paginated run history for the workflow, ordered by `started_at` descending
-        (most recent first). Use `status` to filter — for example, `?status=paused` to find
-        runs waiting for human review.
-      responses:
-        "200":
-          description: Paginated list of workflow runs.
+        "202":
+          description: |
+            Accepted. `start` returns the new `run_id`, `status: accepted` and `ran` (which copy of the
+            workflow ran). Other commands return `status: accepted`. The word `accepted` is not a run
+            state: read the run summary for that.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  runs:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/WorkflowRun"
-                  total:
-                    type: integer
-                    description: Total number of runs matching the query (for pagination).
-              example:
-                total: 142
-                runs:
-                  - id: run_01hw3k9x4v8m
-                    workflow_id: wf_01hw3k9x4v8m
-                    status: completed
-                    started_at: "2026-04-10T11:00:00Z"
-                    completed_at: "2026-04-10T11:00:04.812Z"
-                  - id: run_01hw3k9x4v8n
-                    workflow_id: wf_01hw3k9x4v8m
-                    status: paused
-                    started_at: "2026-04-10T10:45:00Z"
-                    completed_at: null
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
+                  status: { type: string }
+                  run_id: { type: string }
+                  workflow_id: { type: string }
+                  command: { type: string }
+                  ran: { type: object }
+                  warnings: { type: array, items: {} }
+        "400": { description: "The body or a parameter is not valid, for example an unknown `mode`." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { description: "`insufficient_credits`: the run was not started." }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "The run's state does not allow this, for example `run_not_running` or `run_not_paused`." }
+
+  /v1/workflows/{id}/stream:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
+    get:
+      operationId: streamWorkflowEvents
+      tags: ["Execution"]
+      summary: "Live run updates (WebSocket)"
+      description: |
+        Upgrades to a WebSocket. Scope: `workflow:read`. The connection carries updates for all runs of
+        this workflow, so filter on `run_id` yourself. Open it before you start a run.
+
+        Each text frame is JSON with `event_type`, `tenant_id`, `workflow_id`, `run_id`, `ts`, and `data`.
+
+        | `event_type` | `data` |
+        |---|---|
+        | `stream_ready` | First frame. No data |
+        | `Workflow.State.Changed` | `next_state`: `running`, `paused`, `completed`, or `failed` (also for a stopped run). A pause adds `pause_reason` |
+        | `Workflow.Step` | `step_id` and `status`: `running`, `completed` (with `output`), or `failed` (with `error`) |
+        | `Workflow.AgentTurn.Progress` | Progress of an agent step |
+
+        These are not the `event_type` values of the run event log. The stream has no frame for human
+        tasks: list pending tasks when a run pauses or stops moving. Confirm the final state with the
+        run summary.
+
+        A browser `WebSocket` cannot send an `Authorization` header. In Node, use the `ws` package:
+
+        ```js
+        import WebSocket from "ws";
+        const ws = new WebSocket("wss://api.agentruntime.io/v1/workflows/WORKFLOW_ID/stream", {
+          headers: { Authorization: `Bearer ${process.env.AR_TOKEN}` },
+        });
+        ws.on("message", (raw) => console.log(JSON.parse(raw.toString())));
+        ```
+      responses:
+        "101": { description: "Switched to WebSocket." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/runs:
+    get:
+      operationId: listRuns
+      tags: ["Runs"]
+      summary: "List runs across the workspace"
+      description: |
+        Scope: `workflow:read`.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer } }
+        - { name: cursor, in: query, schema: { type: string }, description: "`page_info.next_cursor` of the previous page." }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: workflow_id, in: query, schema: { type: string } }
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: trigger_id, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WorkflowRun" } }, page_info: { type: object, properties: { next_cursor: { type: string }, has_more: { type: boolean } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/workflows/{id}/runs:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
+    get:
+      operationId: listWorkflowRuns
+      tags: ["Runs"]
+      summary: "List runs of a workflow"
+      description: |
+        Run lists say `completed` for a finished run. Scope: `workflow:read`.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer } }
+        - { name: cursor, in: query, schema: { type: string }, description: "`page_info.next_cursor` of the previous page." }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WorkflowRun" } }, page_info: { type: object, properties: { next_cursor: { type: string }, has_more: { type: boolean } } }, total: { type: integer }, limit: { type: integer }, offset: { type: integer } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/workflows/{id}/runs/{run_id}/events:
     parameters:
@@ -903,6 +672,7 @@ paths:
           type: string
         description: The `page_info.next_cursor` of the previous page.
     get:
+      operationId: listRunEvents
       tags: [Runs]
       summary: List events for a run
       description: |
@@ -990,6 +760,7 @@ paths:
           type: string
         example: run_01hw3k9x4v8m
     get:
+      operationId: getRunContext
       tags: [Runs]
       summary: Get run context
       description: |
@@ -1114,9 +885,12 @@ paths:
           type: string
         example: run_01hw3k9x4v8m
     get:
+      operationId: getRunSummary
       tags: [Runs]
       summary: Get run summary
       description: |
+        Scope: `workflow:read`. A key that started the run can also read it.
+
         Returns a small answer that is safe to poll: the run's status and, on a failure, why it
         failed.
 
@@ -1238,6 +1012,7 @@ paths:
           default: true
         description: Set `false` to leave the payload out of each waiting task.
     get:
+      operationId: getRunDecision
       tags: [Runs]
       summary: Get run decision
       description: |
@@ -1285,248 +1060,1566 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  # ── Human-in-the-loop Tasks ────────────────────────────────────────────────
-  /v1/workflows/{id}/runs/{run_id}/tasks/pending:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-        example: run_01hw3k9x4v8m
+  /v1/tasks/pending:
     get:
-      tags: [Tasks]
-      summary: List pending human tasks
+      operationId: listPendingTasks
+      tags: ["Tasks"]
+      summary: "List waiting tasks in the workspace"
       description: |
-        Returns all human-in-the-loop tasks currently awaiting a decision for this run.
-        A run with pending tasks has `status: "paused"` and will not proceed until all
-        pending tasks are completed.
-
-
-        **Typical integration pattern:**
-        1. Subscribe to the WebSocket stream
-        2. When you receive a `human_task_created` event, show the task to a reviewer in your UI
-        3. The reviewer submits a decision via `POST .../tasks/{task_id}/complete`
-        4. The run resumes automatically
+        Scope: `workflow:read`.
       responses:
         "200":
-          description: Pending tasks for this run.
+          description: "Success."
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  tasks:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/PendingTask"
-              example:
-                tasks:
-                  - id: task_01hw3k9x4v8m
-                    run_id: run_01hw3k9x4v8m
-                    workflow_id: wf_01hw3k9x4v8m
-                    task_type: reply_approval
-                    prompt: "Please review the AI-drafted support reply before sending."
-                    context:
-                      draft: "Hi! I can help you cancel. Go to Account Settings → Billing → Cancel Plan."
-                      category: billing
-                      confidence: 0.94
-                    created_at: "2026-04-10T11:00:02.001Z"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/PendingTask" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/workflows/{id}/runs/{run_id}/tasks/pending:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
+      - { name: run_id, in: path, required: true, schema: { type: string }, description: "Run id." }
+    get:
+      operationId: listRunPendingTasks
+      tags: ["Tasks"]
+      summary: "List waiting tasks of a run"
+      description: |
+        Scope: `workflow:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/PendingTask" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/workflows/{id}/runs/{run_id}/tasks/{task_id}/complete:
     parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-        example: run_01hw3k9x4v8m
-      - name: task_id
-        in: path
-        required: true
-        schema:
-          type: string
-        example: task_01hw3k9x4v8m
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Workflow id." }
+      - { name: run_id, in: path, required: true, schema: { type: string }, description: "Run id." }
+      - { name: task_id, in: path, required: true, schema: { type: string } }
     post:
-      tags: [Tasks]
-      summary: Complete a human task
+      operationId: completeTask
+      tags: ["Tasks"]
+      summary: "Approve or reject a task"
       description: |
-        Submits a human decision that unblocks a paused workflow run.
-
-
-        - **`approve`** — marks the task complete and signals the workflow to continue.
-          Downstream steps that depend on this `human` step will be dispatched next.
-        - **`reject`** — marks the task rejected. Workflow behaviour on rejection depends on
-          the step's `retry_count` and whether a fallback step is defined.
-
-
-        The optional `notes` field is attached to the completion event and is available in
-        the run's event log for audit purposes.
+        `approved` is required. Fields in `result` are merged into the step result.
+        Scope: `task:complete:agent_review` or `task:complete:on_behalf`.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [decision]
-              properties:
-                decision:
-                  type: string
-                  enum: [approve, reject]
-                  example: approve
-                notes:
-                  type: string
-                  description: Optional reviewer notes attached to the decision event.
-                  example: "Reply looks good — tone is correct and cancellation steps are accurate."
-            examples:
-              approve:
-                summary: Approve the task
-                value:
-                  decision: approve
-                  notes: "Reply looks good — tone is correct and cancellation steps are accurate."
-              reject:
-                summary: Reject the task
-                value:
-                  decision: reject
-                  notes: "Too generic — doesn't address the specific billing issue."
+            schema: { type: object, required: [approved], properties: { approved: { type: boolean }, result: { type: object }, context_edits: { type: object } } }
       responses:
         "200":
-          description: Task completed. The workflow run will resume automatically.
+          description: "Recorded."
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  task_id:
-                    type: string
-                  decision:
-                    type: string
-                  run_id:
-                    type: string
-              example:
-                task_id: task_01hw3k9x4v8m
-                decision: approve
-                run_id: run_01hw3k9x4v8m
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          description: Task is already completed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: "task already completed"
-                code: "CONFLICT"
+              schema: { type: object, properties: { status: { type: string } } }
+        "400": { description: "`approved` is missing, or a required answer is missing." }
+        "409": { description: "The task is no longer pending, or the run must be resumed first." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
-  # ── MCP Tools ──────────────────────────────────────────────────────────────
+  /v1/tenant-data/tenants/{tenant_id}/databases:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+    get:
+      operationId: listDatabases
+      tags: ["Databases"]
+      summary: "List databases"
+      description: |
+        Scope: `mcp:read`, or `data:rows` (lists only databases the key has a rule for).
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { tenant_id: { type: string }, databases: { type: array, items: { $ref: "#/components/schemas/Database" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createDatabase
+      tags: ["Databases"]
+      summary: "Create a database"
+      description: |
+        Scope: `mcp:write`. Not available to `data:rows` keys.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [database_id, database_name], properties: { database_id: { type: string }, database_name: { type: string }, schema: { type: object, properties: { tables: { type: array, items: { type: object } } } } } }
+      responses:
+        "201":
+          description: "Created."
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: "The request or schema is not valid." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+    get:
+      operationId: getDatabase
+      tags: ["Databases"]
+      summary: "Get a database"
+      description: |
+        Scope: `mcp:read`. A `data:rows` key needs a rule for this database.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Database" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: archiveDatabase
+      tags: ["Databases"]
+      summary: "Archive a database"
+      description: |
+        Scope: `mcp:write`. Not available to `data:rows` keys.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { database_id: { type: string }, status: { type: string } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/api-contract:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+    get:
+      operationId: getDatabaseContract
+      tags: ["Databases"]
+      summary: "Get tables and columns"
+      description: |
+        Returns the database's tables, columns, primary keys, and allowed operations.
+        Scope: `mcp:read`. A `data:rows` key needs a rule for this database.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/schema/versions:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+    get:
+      operationId: listSchemaVersions
+      tags: ["Databases"]
+      summary: "List schema versions"
+      description: |
+        Scope: `mcp:read`. A `data:rows` key needs a rule for this database.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { database_id: { type: string }, versions: { type: array, items: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/schema/versions/{version_number}:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+      - { name: version_number, in: path, required: true, schema: { type: integer } }
+    get:
+      operationId: getSchemaVersion
+      tags: ["Databases"]
+      summary: "Get a schema version"
+      description: |
+        Scope: `mcp:read`. A `data:rows` key needs a rule for this database.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { database_id: { type: string }, version: { type: object } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/schema/migrate/preview:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+    post:
+      operationId: previewSchemaMigration
+      tags: ["Databases"]
+      summary: "Preview a schema change"
+      description: |
+        Changes nothing. Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { operations: { type: array, items: { type: object } } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/schema/migrate:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+    post:
+      operationId: migrateSchema
+      tags: ["Databases"]
+      summary: "Change the schema"
+      description: |
+        Applies the operations. Preview them first. Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { operations: { type: array, items: { type: object } } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { database_id: { type: string }, schema_version: { type: integer }, api_contract: { type: object } } }
+        "400": { description: "The change was refused." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/tables/{table_name}/rows:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+      - { name: table_name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listRows
+      tags: ["Databases"]
+      summary: "List rows"
+      description: |
+        Returns at most 100 rows a call. Page with `limit` and `offset` while `has_more` is `true`.
+        Scope: `mcp:read`, or `data:rows` with `read` on the table.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: offset, in: query, schema: { type: integer } }
+        - { name: order_by, in: query, schema: { type: string }, description: "Columns with direction, for example `name:asc,created_at:desc`." }
+        - { name: where, in: query, schema: { type: string }, description: "URL-encoded JSON filter, for example {\"and\":[{\"column\":\"status\",\"op\":\"eq\",\"value\":\"new\"}]}. Operators: eq, neq, gt, gte, lt, lte, in, like, is_null, is_not_null." }
+        - { name: expand, in: query, schema: { type: string, enum: [files] }, description: "`files` returns links in place of file ids." }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { table: { type: string }, database_id: { type: string }, rows: { type: array, items: { type: object } }, count: { type: integer }, limit: { type: integer }, offset: { type: integer }, has_more: { type: boolean }, file_columns: { type: array, items: { type: string } } } }
+        "400": { description: "The filter, column, or table is not valid." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: insertRows
+      tags: ["Databases"]
+      summary: "Insert rows"
+      description: |
+        Send `row` for one row or `rows` for up to 100. The returned row holds only the columns you sent
+        (plus `updated_at` and `updated_by` if the table has them).
+        Scope: `mcp:write`, or `data:rows` with `insert` (and `update` when the insert can overwrite a row).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { row: { type: object }, rows: { type: array, items: { type: object } }, on_duplicate: { type: string, enum: [fail, ignore, upsert] }, conflict_columns: { type: array, items: { type: string } }, upsert_columns: { type: array, items: { type: string } }, keep_files: { type: boolean } } }
+      responses:
+        "201":
+          description: "Inserted."
+          content:
+            application/json:
+              schema: { type: object, properties: { table: { type: string }, database_id: { type: string }, row: { type: object }, rows: { type: array, items: { type: object } }, inserted: { type: integer }, skipped: { type: integer } } }
+        "400": { description: "A column or value is not valid." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateRow
+      tags: ["Databases"]
+      summary: "Update rows by key"
+      description: |
+        Changes the columns in `set` on the row named by `by_primary_key`. Set `keep_files` to `true` to keep files that the change would otherwise delete.
+        Put only the primary key in `by_primary_key`. Every column you send there is used to match, so a column
+        that many rows share changes all of them.
+        Scope: `mcp:write`, or `data:rows` with `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [set, by_primary_key], properties: { set: { type: object }, by_primary_key: { type: object }, keep_files: { type: boolean } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { table: { type: string }, database_id: { type: string }, updated_count: { type: integer }, row: { type: object } } }
+        "400": { description: "A column or value is not valid." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteRow
+      tags: ["Databases"]
+      summary: "Delete rows by key"
+      description: |
+        Deletes the row named by `by_primary_key`. Set `keep_files` to `true` to keep files that the change would otherwise delete.
+        Put only the primary key in `by_primary_key`. Every column you send there is used to match, so a column
+        that many rows share deletes all of them.
+        Scope: `mcp:write`, or `data:rows` with `delete`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [by_primary_key], properties: { by_primary_key: { type: object }, keep_files: { type: boolean } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { table: { type: string }, database_id: { type: string }, deleted_count: { type: integer } } }
+        "400": { description: "The key is not valid, or deletes are turned off for this database." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/tables/{table_name}/count:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+      - { name: table_name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: countRows
+      tags: ["Databases"]
+      summary: "Count rows"
+      description: |
+        Scope: `mcp:read`, or `data:rows` with `read`.
+      parameters:
+        - { name: where, in: query, schema: { type: string }, description: "URL-encoded JSON filter, for example {\"and\":[{\"column\":\"status\",\"op\":\"eq\",\"value\":\"new\"}]}. Operators: eq, neq, gt, gte, lt, lte, in, like, is_null, is_not_null." }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { table: { type: string }, database_id: { type: string }, count: { type: integer } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/tenant-data/tenants/{tenant_id}/databases/{database_id}/query:
+    parameters:
+      - { name: tenant_id, in: path, required: true, schema: { type: string }, description: "Your workspace id: `tenant_id` from `GET /v1/me`." }
+      - { name: database_id, in: path, required: true, schema: { type: string }, description: "The database key, for example `db_sales_crm`." }
+    post:
+      operationId: queryDatabase
+      tags: ["Databases"]
+      summary: "Run SQL"
+      description: |
+        One `SELECT`, `INSERT`, `UPDATE`, or `DELETE` statement. Pass values in `params` for `$1`, `$2`, and so on.
+        `read_only` defaults to `true`, which allows only `SELECT`.
+        Scope: `mcp:read` for reads (`data:rows` needs `read` on every table). `mcp:write` for `read_only: false`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [sql], properties: { sql: { type: string }, read_only: { type: boolean, default: true }, params: { type: array, maxItems: 100, items: {} } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { database_id: { type: string }, rows: { type: array, items: { type: object } }, count: { type: integer }, rows_affected: { type: integer }, statement_kind: { type: string }, truncated: { type: boolean } } }
+        "400": { description: "The statement was refused." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/work/files:
+    get:
+      operationId: listFiles
+      tags: ["Files"]
+      summary: "List files"
+      description: |
+        Returns an array, newest first. Scope: `work:read`.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer } }
+        - { name: uploadedBy, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/WorkFile" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/work/files/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "File id." }
+    get:
+      operationId: getFile
+      tags: ["Files"]
+      summary: "Get a file record"
+      description: |
+        Scope: `work:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkFile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateFile
+      tags: ["Files"]
+      summary: "Rename a file or change its metadata"
+      description: |
+        Scope: `work:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { filename: { type: string }, metadata: { type: object } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkFile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteFile
+      tags: ["Files"]
+      summary: "Delete a file"
+      description: |
+        Scope: `work:write`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { archived: { type: boolean }, deleted: { type: boolean }, kind: { type: string }, id: { type: string }, blob_deleted: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/work/files/{id}/presign-download:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "File id." }
+    get:
+      operationId: getFileDownloadUrl
+      tags: ["Files"]
+      summary: "Get a download address"
+      description: |
+        Returns a short-lived `downloadUrl`. Scope: `work:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { fileId: { type: string }, downloadUrl: { type: string }, expiresAt: { type: string } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/work/files/presign:
+    post:
+      operationId: presignFileUpload
+      tags: ["Files"]
+      summary: "Ask for an upload address"
+      description: |
+        Step 1 of an upload. Then `PUT` the bytes to `uploadUrl` (or to each address in `parts`) with the
+        returned `headers`, and confirm. Scope: `work:write` or `files:upload`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [filename, mimeType, sizeBytes], properties: { filename: { type: string }, mimeType: { type: string }, sizeBytes: { type: integer }, fileId: { type: string } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { fileId: { type: string }, storageKey: { type: string }, uploadMode: { type: string }, uploadUrl: { type: string }, headers: { type: object }, uploadId: { type: string }, partSize: { type: integer }, parts: { type: array, items: { type: object } }, maxBytes: { type: integer }, expiresAt: { type: string } } }
+        "400": { description: "A field is missing or `sizeBytes` is out of range." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/work/files/confirm:
+    post:
+      operationId: confirmFileUpload
+      tags: ["Files"]
+      summary: "Confirm an upload"
+      description: |
+        Creates the file record. Scope: `work:write` or `files:upload`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [fileId, storageKey, filename, mimeType], properties: { fileId: { type: string }, storageKey: { type: string }, filename: { type: string }, mimeType: { type: string }, sizeBytes: { type: integer }, metadata: { type: object } } }
+      responses:
+        "201":
+          description: "The file record."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkFile" }
+        "400": { description: "The uploaded bytes were not found or do not match." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/work/files/multipart/complete:
+    post:
+      operationId: completeMultipartUpload
+      tags: ["Files"]
+      summary: "Finish a multipart upload"
+      description: |
+        Call before you confirm. Scope: `work:write` or `files:upload`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [storageKey, uploadId, parts], properties: { storageKey: { type: string }, uploadId: { type: string }, parts: { type: array, items: { type: object, properties: { partNumber: { type: integer }, etag: { type: string } } } } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/work/files/multipart/abort:
+    post:
+      operationId: abortMultipartUpload
+      tags: ["Files"]
+      summary: "Cancel a multipart upload"
+      description: |
+        Scope: `work:write` or `files:upload`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [storageKey, uploadId], properties: { storageKey: { type: string }, uploadId: { type: string } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/trigger-catalog:
+    get:
+      operationId: getTriggerCatalog
+      tags: ["Triggers"]
+      summary: "List what you can pick"
+      description: |
+        Kinds, events, filters, and your connected apps. Scope: `workflow:read` or `webhook:manage`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/triggers:
+    get:
+      operationId: listTriggers
+      tags: ["Triggers"]
+      summary: "List triggers"
+      description: |
+        Scope: `workflow:read` or `webhook:manage`.
+      parameters:
+        - { name: workflow_id, in: query, schema: { type: string } }
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Trigger" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createTrigger
+      tags: ["Triggers"]
+      summary: "Create a trigger"
+      description: |
+        For an `http` trigger the answer has `ingress_url` and `signing_secret`. The secret is shown once.
+        Scope: `workflow:run`, plus `webhook:manage` for `http`, `connector`, and `phone` triggers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [workflow_id, kind, event], properties: { workflow_id: { type: string }, name: { type: string }, kind: { type: string, enum: [schedule, http, connector, platform_event, phone] }, event: { type: string }, source: { type: object, properties: { server_id: { type: string }, connection_id: { type: string } } }, filter: { type: object }, config: { type: object }, version: { description: 'live, published, or a version number' }, start_input: { type: object }, run_as: { type: object, properties: { user_id: { type: string } } }, fan_out: { type: object }, conversation: { type: object }, enabled: { type: boolean } } }
+      responses:
+        "201":
+          description: "The trigger."
+          content:
+            application/json:
+              schema: { type: object, properties: { trigger: { $ref: "#/components/schemas/Trigger" }, signing_secret: { type: string }, ingress_url: { type: string }, registration: { type: object }, manual_steps: { type: array, items: { type: string } } } }
+        "400": { description: "A field is not valid (`validation_error`), or the person cannot run the workflow (`run_as_not_allowed`)." }
+        "409": { description: "For example `phone_number_in_use`." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+    get:
+      operationId: getTrigger
+      tags: ["Triggers"]
+      summary: "Get a trigger"
+      description: |
+        Scope: `workflow:read` or `webhook:manage`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { trigger: { $ref: "#/components/schemas/Trigger" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateTrigger
+      tags: ["Triggers"]
+      summary: "Update a trigger"
+      description: |
+        You cannot change `kind`, `event`, `source`, or `workflow_id`. Scope: `webhook:manage` for `http`, `connector`, and `phone` triggers; `workflow:edit` or `workflow:run` for `schedule` and `platform_event`. Changing what runs, or for whom, also needs `workflow:run`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string }, enabled: { type: boolean }, filter: { type: object }, config: { type: object }, version: {}, start_input: { type: object }, run_as: { type: object, properties: { user_id: { type: string } } }, fan_out: { type: object }, conversation: { type: object } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteTrigger
+      tags: ["Triggers"]
+      summary: "Delete a trigger"
+      description: |
+        Scope: `webhook:manage` for `http`, `connector`, and `phone` triggers; `workflow:edit` or `workflow:run` for `schedule` and `platform_event`.
+      responses:
+        "204":
+          description: "Deleted. No body."
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}/pause:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+    post:
+      operationId: pauseTrigger
+      tags: ["Triggers"]
+      summary: "Pause a trigger"
+      description: |
+        Scope: `webhook:manage` for `http`, `connector`, and `phone` triggers; `workflow:edit` or `workflow:run` for `schedule` and `platform_event`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { trigger: { $ref: "#/components/schemas/Trigger" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}/resume:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+    post:
+      operationId: resumeTrigger
+      tags: ["Triggers"]
+      summary: "Resume a trigger"
+      description: |
+        Scope: `webhook:manage` for `http`, `connector`, and `phone` triggers; `workflow:edit` or `workflow:run` for `schedule` and `platform_event`. Also needs `workflow:run`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { trigger: { $ref: "#/components/schemas/Trigger" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}/rotate-secret:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+    post:
+      operationId: rotateTriggerSecret
+      tags: ["Triggers"]
+      summary: "Make a new signing secret"
+      description: |
+        For `http` triggers. Scope: `webhook:manage`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { trigger: { $ref: "#/components/schemas/Trigger" }, signing_secret: { type: string }, ingress_url: { type: string } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}/rotate-route:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+    post:
+      operationId: rotateTriggerRoute
+      tags: ["Triggers"]
+      summary: "Make a new app address"
+      description: |
+        For `connector` triggers. Scope: `webhook:manage`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}/fires:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+    get:
+      operationId: listTriggerFires
+      tags: ["Triggers"]
+      summary: "List received events"
+      description: |
+        Newest first. Scope: `workflow:read` or `webhook:manage`.
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/TriggerFire" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}/fires/{fire_id}/replay:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+      - { name: fire_id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: replayTriggerFire
+      tags: ["Triggers"]
+      summary: "Run a stored event again"
+      description: |
+        Scope: `webhook:manage` for `http`, `connector`, and `phone` triggers; `workflow:edit` or `workflow:run` for `schedule` and `platform_event`. Also needs `workflow:run`.
+      responses:
+        "202":
+          description: "A new fire."
+          content:
+            application/json:
+              schema: { type: object, properties: { fire: { $ref: "#/components/schemas/TriggerFire" } } }
+        "409": { description: "`payload_expired`: the stored event is gone." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{id}/test:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Trigger id." }
+    post:
+      operationId: testTrigger
+      tags: ["Triggers"]
+      summary: "Send a test event"
+      description: |
+        This starts a real run. Scope: `webhook:manage` for `http`, `connector`, and `phone` triggers; `workflow:edit` or `workflow:run` for `schedule` and `platform_event`. Also needs `workflow:run`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { payload: { type: object } } }
+      responses:
+        "202":
+          description: "A run started."
+          content:
+            application/json:
+              schema: { type: object, properties: { started: { type: boolean }, payload: { type: object }, fire: { $ref: "#/components/schemas/TriggerFire" }, message: { type: string } } }
+        "200": { description: "The event did not pass the filters: `started` is `false`." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{trigger_id}/events:
+    parameters:
+      - { name: trigger_id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: sendTriggerEvent
+      tags: ["Triggers"]
+      summary: "Start a run from your system"
+      description: |
+        Public: no token. Sign the request with the trigger's signing secret. See the Triggers page.
+      security: []
+      parameters:
+        - { name: X-Agentruntime-Signature, in: header, required: true, schema: { type: string }, description: "t=<unix seconds>,v1=<hex HMAC-SHA256 of `<t>.<body>`>" }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string }, description: "A unique id for each event." }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "202":
+          description: "Accepted."
+          content:
+            application/json:
+              schema: { type: object }
+        "200": { description: "Already received (duplicate), or nothing matched." }
+        "400": { description: "Bad signature, missing key, or invalid JSON." }
+        "403": { description: "The trigger is paused or disabled." }
+        "503": { description: "Not recorded. Retry." }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/triggers/{trigger_id}/agent-inbox:
+    parameters:
+      - { name: trigger_id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: sendAgentInboxMessage
+      tags: ["Triggers"]
+      summary: "Add a message to a running agent session"
+      description: |
+        Public: no token. Sign the request with the trigger's signing secret. See the Triggers page.
+      security: []
+      parameters:
+        - { name: X-Agentruntime-Signature, in: header, required: true, schema: { type: string }, description: "t=<unix seconds>,v1=<hex HMAC-SHA256 of `<t>.<body>`>" }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string }, description: "A unique id for each event." }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "202":
+          description: "Accepted."
+          content:
+            application/json:
+              schema: { type: object }
+        "200": { description: "Already received (duplicate), or nothing matched." }
+        "400": { description: "Bad signature, missing key, or invalid JSON." }
+        "403": { description: "The trigger is paused or disabled." }
+        "503": { description: "Not recorded. Retry." }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/connections:
+    get:
+      operationId: listConnections
+      tags: ["Connections"]
+      summary: "List connections"
+      description: |
+        Scope: `mcp:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createConnection
+      tags: ["Connections"]
+      summary: "Create a custom connection"
+      description: |
+        Secret values are not returned by later list calls. Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { display_name: { type: string }, provider: { type: string }, credentials: { type: object } } }
+      responses:
+        "201":
+          description: "The new connection."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/connections/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Connection id." }
+    patch:
+      operationId: updateConnection
+      tags: ["Connections"]
+      summary: "Update a connection"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteConnection
+      tags: ["Connections"]
+      summary: "Delete a connection"
+      description: |
+        Needs the `project_admin` role or higher. Scope: `mcp:write`.
+      responses:
+        "200":
+          description: "Deleted."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/mcp/tools:
     get:
-      tags: [MCP Tools]
-      summary: List available MCP tools
+      operationId: listMcpTools
+      tags: ["MCP"]
+      summary: "List MCP tools"
       description: |
-        Returns all tool definitions discovered from registered MCP servers. Use this to see
-        which `tool_name` values are valid for `mcp` steps, and to inspect each tool's
-        `input_schema` before authoring step arguments.
-
-
-        The list is cached in Redis (300 second TTL) and refreshed automatically when a
-        credential is rotated or a new MCP server is connected.
+        Tools found on your workspace's MCP servers. Scope: `mcp:read`.
       responses:
         "200":
-          description: All registered MCP tools.
+          description: "Tool catalog."
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  tools:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Tool"
-              example:
-                tools:
-                  - name: classify_ticket
-                    description: "Classifies a support ticket into a category and returns a confidence score."
-                    mcp_id: mcp_acme_crm
-                    input_schema:
-                      type: object
-                      required: [text]
-                      properties:
-                        text:
-                          type: string
-                  - name: get_customer
-                    description: "Retrieves a customer record by email address."
-                    mcp_id: mcp_acme_crm
-                    input_schema:
-                      type: object
-                      required: [email]
-                      properties:
-                        email:
-                          type: string
-                          format: email
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
-  # ── Builtin Tools ──────────────────────────────────────────────────────────
+  /v1/mcp/platform-catalog:
+    get:
+      operationId: listPlatformCatalog
+      tags: ["MCP"]
+      summary: "List built-in connectors"
+      description: |
+        Scope: `mcp:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v1/builtin-tools:
     get:
-      tags: [Builtin Tools]
-      summary: List built-in tool capabilities
+      operationId: listBuiltinTools
+      tags: ["MCP"]
+      summary: "List built-in tools"
       description: |
-        Returns metadata about capabilities built directly into the runtime — such as
-        LLM invocation and human task handling. Use this to see what step types are
-        supported and their expected argument schemas, without needing an external MCP server.
+        Tools the runtime provides itself. Scope: `mcp:read`.
       responses:
         "200":
-          description: Built-in tool capabilities.
+          description: "Success."
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  tools:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Tool"
-              example:
-                tools:
-                  - name: llm_call
-                    description: "Invoke a language model with a templated prompt."
-                    input_schema:
-                      type: object
-                      required: [model, prompt]
-                      properties:
-                        model:
-                          type: string
-                          example: gpt-4o-mini
-                        prompt:
-                          type: string
-                  - name: human_task
-                    description: "Pause the workflow and create a task for human review."
-                    input_schema:
-                      type: object
-                      required: [task_type]
-                      properties:
-                        task_type:
-                          type: string
-                        task_payload:
-                          type: object
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/mcp/servers:
+    get:
+      operationId: listMcpServers
+      tags: ["MCP"]
+      summary: "List your MCP servers"
+      description: |
+        Scope: `mcp:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createMcpServer
+      tags: ["MCP"]
+      summary: "Register a custom server"
+      description: |
+        Send `mcp_url` or `canonical_url`. Do not put secrets in the URL. Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, mode], properties: { name: { type: string }, mcp_url: { type: string }, canonical_url: { type: string }, mode: { type: string, enum: [third_party] }, description: { type: string } } }
+      responses:
+        "201":
+          description: "The new server."
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string }, status: { type: string } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/mcp/servers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Server id." }
+    get:
+      operationId: getMcpServer
+      tags: ["MCP"]
+      summary: "Get a server"
+      description: |
+        Scope: `mcp:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/servers/{id}/discover:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Server id." }
+    get:
+      operationId: discoverMcpServerTools
+      tags: ["MCP"]
+      summary: "Discover a server's tools"
+      description: |
+        Scope: `mcp:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/servers/{id}/versions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Server id." }
+    post:
+      operationId: publishMcpServerVersion
+      tags: ["MCP"]
+      summary: "Publish a server version"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { version: { type: string }, build_ref: { type: string }, tools: { type: array, items: { type: object } }, activate: { type: boolean } } }
+      responses:
+        "201":
+          description: "The new version."
+          content:
+            application/json:
+              schema: { type: object, properties: { version_id: { type: string } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/servers/{id}/validate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Server id." }
+    post:
+      operationId: validateMcpServer
+      tags: ["MCP"]
+      summary: "Run server checks"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { checks: { type: array, items: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/servers/{id}/connections/{connection_id}/validate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Server id." }
+      - { name: connection_id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: validateMcpServerConnection
+      tags: ["MCP"]
+      summary: "Check a connection against a server"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/instances:
+    get:
+      operationId: listMcpInstances
+      tags: ["MCP"]
+      summary: "List instances"
+      description: |
+        Scope: `mcp:read`.
+      parameters:
+        - { name: include_disabled, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createMcpInstance
+      tags: ["MCP"]
+      summary: "Create an instance"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: "The new instance."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/mcp/instances/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Instance id." }
+    patch:
+      operationId: updateMcpInstance
+      tags: ["MCP"]
+      summary: "Update an instance"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/instances/{id}/config-profiles:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Instance id." }
+    get:
+      operationId: listConfigProfiles
+      tags: ["MCP"]
+      summary: "List config profiles"
+      description: |
+        Scope: `mcp:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createConfigProfile
+      tags: ["MCP"]
+      summary: "Create a config profile"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: "The new profile."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/instances/{id}/config-profiles/{profile_id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Instance id." }
+      - { name: profile_id, in: path, required: true, schema: { type: string } }
+    patch:
+      operationId: updateConfigProfile
+      tags: ["MCP"]
+      summary: "Update a config profile"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/mcp/instances/{id}/config-profiles/{profile_id}/set-active:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Instance id." }
+      - { name: profile_id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: setActiveConfigProfile
+      tags: ["MCP"]
+      summary: "Make a profile active"
+      description: |
+        Scope: `mcp:write`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/agents:
+    get:
+      operationId: listAgents
+      tags: ["Agents"]
+      summary: "List agents"
+      description: |
+        Scope: `agent:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Agent" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createAgent
+      tags: ["Agents"]
+      summary: "Create an agent"
+      description: |
+        Scope: `agent:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [display_name], properties: { display_name: { type: string }, description: { type: string }, instructions: { type: string }, input_schema: { type: object }, output_schema: { type: object }, model: { type: object }, memory: { type: object }, tools: {}, default_auto_reply: { type: string }, limits: { type: object }, enabled: { type: boolean }, owner_project_id: { type: string } } }
+      responses:
+        "201":
+          description: "The new agent."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/agents/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Agent id." }
+    get:
+      operationId: getAgent
+      tags: ["Agents"]
+      summary: "Get an agent"
+      description: |
+        Scope: `agent:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateAgent
+      tags: ["Agents"]
+      summary: "Update an agent"
+      description: |
+        Send only the fields to change. Scope: `agent:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { display_name: { type: string }, description: { type: string }, instructions: { type: string }, input_schema: { type: object }, output_schema: { type: object }, model: { type: object }, memory: { type: object }, tools: {}, default_auto_reply: { type: string }, limits: { type: object }, enabled: { type: boolean } } }
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteAgent
+      tags: ["Agents"]
+      summary: "Delete an agent"
+      description: |
+        Needs the `project_admin` role or higher. Scope: `agent:write`.
+      responses:
+        "204":
+          description: "Deleted. No body."
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/billing/summary:
+    get:
+      operationId: getBillingSummary
+      tags: ["Billing"]
+      summary: "Billing summary"
+      description: |
+        Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/billing/plans:
+    get:
+      operationId: listBillingPlans
+      tags: ["Billing"]
+      summary: "Plans available to you"
+      description: |
+        Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/billing/status:
+    get:
+      operationId: getBillingStatus
+      tags: ["Billing"]
+      summary: "Subscription and trial status"
+      description: |
+        Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/billing/usage:
+    get:
+      operationId: getBillingUsage
+      tags: ["Billing"]
+      summary: "Credit balances"
+      description: |
+        Amounts are in microcredits: 1 credit is 1,000,000. Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/billing/usage-dimensions:
+    get:
+      operationId: getUsageDimensions
+      tags: ["Billing"]
+      summary: "Usage breakdown dimensions"
+      description: |
+        Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/billing/usage-history:
+    get:
+      operationId: listUsageHistory
+      tags: ["Billing"]
+      summary: "Metered usage history"
+      description: |
+        Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/billing/payment-history:
+    get:
+      operationId: listPaymentHistory
+      tags: ["Billing"]
+      summary: "Payments and top-ups"
+      description: |
+        Your role must allow billing details, for example a workspace admin. Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/billing/action-pricing:
+    get:
+      operationId: getActionPricing
+      tags: ["Billing"]
+      summary: "Price of each billable action"
+      description: |
+        Scope: `billing:read`.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/me:
+    get:
+      operationId: getCurrentUser
+      tags: ["Account"]
+      summary: "Who this token is"
+      description: |
+        Returns your workspace id, user id, and scopes. Every key made in the Console can call it.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { tenant_id: { type: string }, user_id: { type: string }, project_id: { type: string }, scopes: { type: array, items: { type: string } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/pats:
+    get:
+      operationId: listTokens
+      tags: ["Account"]
+      summary: "List API keys"
+      description: |
+        No secrets are returned. Scope: `pat:read`.
+
+        Creating, revoking, and revealing keys needs a signed-in Console session. An API key cannot do it.
+      responses:
+        "200":
+          description: "Success."
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { type: object } }, page_info: { type: object, properties: { next_cursor: { type: string }, has_more: { type: boolean } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }

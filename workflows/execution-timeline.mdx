@@ -1,28 +1,38 @@
 ---
-title: Execution timeline
-description: Use the run panel's Timeline and Context tabs and its toolbar to see how long each step took, what it returned, and what an agent did.
+title: The run panel
+sidebarTitle: Run panel
+description: Read one run in Workflow Studio, including its events, timeline, context, and logs, to see what each step returned and how long it took.
 ---
 
-The **Timeline** tab shows a run as bars on a time axis: one bar per step, in the order the steps ran. It answers "where did the time go?". The **Events** tab shows the same activity as a log.
+The **run panel** at the bottom of Workflow Studio shows one run, step by step. Use it to find out what each step returned, why a run was slow, or what an agent did during a step.
 
-**Who this is for:** anyone checking why a run was slow, or what an agent did during a step.
+**Who this is for:** anyone who checks or supports a workflow.
+
+## Open a run
+
+In [Workflow Studio](/workflows/studio), open the workflow and expand **Run logs and metrics** at the bottom. Pick a run from the **Runs** list on the left (filter it with **All**, **Running** or **Failed**). The panel has these tabs:
+
+| Tab | What it shows |
+|---|---|
+| **Events** | A log of every step: started, tool result, model output, failure, pause. It updates live while the run is active. |
+| **Timeline** | A bar for every step, so you can see where time went |
+| **Context** | The run's details and a graph of the steps in the order they ran |
+| **Full Logs** | The complete log lines for the run |
+| **Dry Run** | The latest [dry-run](/workflows/dry-run) result for the current canvas (not a replay of the selected run) |
+
+<Frame caption="The Events tab of a finished run: one row per step, with the step's output when you expand it">
+  <img src="/images/workflows/runs-events-tab.png" alt="The run panel for a successful run with the Events, Timeline, Context, Full Logs and Dry Run tabs. The Events tab lists three steps, Draft the summary, Approve the refund and Record the decision, each with a green check and its start and end time. Record the decision is expanded and shows its output" />
+</Frame>
+
+For a step that ran an agent or a model, click **Watch LLM** to replay what it generated.
 
 ## Open the Timeline
 
-<Steps>
-  <Step title="Open a run">
-    In [Workflow Studio](/workflows/studio), open the workflow and expand **Run logs and metrics** at the bottom. Pick a run from the list.
-  </Step>
-  <Step title="Click Timeline">
-    Click the **Timeline** tab next to **Events** and **Context**.
+Click the **Timeline** tab. You should see a row for each step. A step that is still running has a bar that grows to "now".
 
-    You should see a row for each step. A step that is still running has a bar that grows to "now".
-
-    <Frame caption="The Timeline tab of a finished run: a long bar for Approve the refund, the step that waited for a person">
-      <img src="/images/workflows/execution-timeline-tab.png" alt="The Timeline tab of the run panel, headed Execution order with 3 rows. Draft the summary and Record the decision are short green bars, and Approve the refund is a long green bar spanning the time the run waited for a person" />
-    </Frame>
-  </Step>
-</Steps>
+<Frame caption="The Timeline tab of a finished run: a long bar for Approve the refund, the step that waited for a person">
+  <img src="/images/workflows/execution-timeline-tab.png" alt="The Timeline tab of the run panel, headed Execution order with 3 rows. Draft the summary and Record the decision are short green bars, and Approve the refund is a long green bar spanning the time the run waited for a person" />
+</Frame>
 
 ## What the Timeline shows
 
@@ -145,7 +155,7 @@ Drag the thin bar along the top edge of the run panel up or down to change its h
 
 ## Next steps
 
-- [Runs and observability](/workflows/runs-and-command-center)
+- [Run lifecycle](/workflows/runs-and-command-center)
 - [Workflow Studio](/workflows/studio)
 - [Keyboard shortcuts and links](/platform/shortcuts-and-links)
 - [Step types](/workflows/step-types)

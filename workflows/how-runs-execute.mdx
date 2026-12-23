@@ -38,7 +38,7 @@ A step that joins several branches is skipped when **any** branch it depends on 
 - Steps that were already running on other branches are not interrupted. They finish in the background, but their results are not recorded. Anything they did outside the run (an email sent, a row written) still happened.
 - **AgentRuntime does not retry a failed step.** The `retry_count` field in the graph schema is not used. Fix the cause and start a new run. See [Run recovery](/workflows/run-recovery).
 
-Inside a `for_each`, the loop's **error policy** decides whether one failed item fails the step. See [Step types](/workflows/step-types#for_each-run-steps-once-per-item).
+Inside a `for_each`, the loop's **error policy** decides whether one failed item fails the step. See [Step types](/workflows/step-types#for_each).
 
 ## Time limits
 
@@ -86,7 +86,7 @@ Things a stop does not do:
 - **A graceful stop lets an agent step finish its turn.** **Stop immediately** and **Force stop** cut it off instead, including a model call or tool call in progress, and its reply is not written.
 - **It does not stop child workflows** that a `workflow` step started. Stop those runs separately.
 
-The API refuses any other `mode` with a `400` error. See [Runs and Command Center](/workflows/runs-and-command-center#control-a-run).
+The API refuses any other `mode` with a `400` error. See [Control a run](/workflows/runs-and-command-center#control-a-run).
 
 ## When the platform restarts
 

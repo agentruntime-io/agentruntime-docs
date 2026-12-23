@@ -286,11 +286,13 @@ If you use an API key, it needs these scopes. With a Console session, your role 
 
 | What you do | Scope the key needs |
 |-------------|---------------------|
-| Read triggers and their activity | `workflow:read` or `webhook:read` |
-| Create, change, pause, test, replay, or delete a trigger | `workflow:edit`, `workflow:run`, or `webhook:manage` |
-| Create an HTTP, app, or phone trigger, or make a new signing secret | `webhook:manage` as well |
+| Read triggers and their activity | `workflow:read` or `webhook:manage` |
+| Create, resume, test, or replay a schedule or workspace event trigger | `workflow:run` |
+| Pause or delete a schedule or workspace event trigger | `workflow:edit` or `workflow:run` |
+| Create, resume, test, or replay an HTTP, app, or phone trigger | `webhook:manage` and `workflow:run` |
+| Pause or delete an HTTP, app, or phone trigger, or make a new signing secret | `webhook:manage` |
 
-`webhook:manage` includes `webhook:read`.
+Changing a trigger needs the same scopes as pausing it. If the change affects what runs, it also needs `workflow:run`.
 
 ## Common problems
 
