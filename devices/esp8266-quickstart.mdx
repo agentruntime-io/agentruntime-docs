@@ -21,7 +21,7 @@ The board keeps one secure connection open, so a command reaches it as soon as a
 | | Notes |
 |--|-------|
 | A workspace where you are an owner or admin (`tenant_admin`) | Only they can add endpoints and approve commands. [Open the Console](https://console.agentruntime.io). |
-| An ESP8266 board | A NodeMCU (including the LoLin NodeMCU V3) or a Wemos D1 mini. The metal module on the board says ESP-12E, ESP-12F or ESP8266. If it says ESP32, follow [Get started with an ESP32](/devices/esp32-quickstart) instead. |
+| An ESP8266 board | A NodeMCU (including the LoLin NodeMCU V3) or a Wemos D1 mini. The metal module on the board says ESP-12E, ESP-12F or ESP8266. For an ESP-01 or ESP-01S, also read [ESP-01 and ESP-01S](#esp-01-and-esp-01s). If it says ESP32, follow [Get started with an ESP32](/devices/esp32-quickstart) instead. |
 | A USB cable that carries data | Some cables only charge. |
 | The USB driver for your board | Many NodeMCU boards use a CH340 chip, which needs a driver on Windows and older macOS. |
 | 2.4 GHz Wi-Fi with internet access | The ESP8266 has no 5 GHz radio. The board only connects out, to `router.agentruntime.io` on port 443. It also needs to reach a time server (NTP) to check the server's certificate. |
@@ -248,6 +248,40 @@ To stay within it:
 | Button to GND, with `INPUT_PULLUP` | D1, D2, D5, D6, D7 | D0 has no pull-up. D8 is pulled down. |
 
 The library's `RelayButton` and `ProfileRelayButton` examples use a relay on **D1** and a button on **D2**. Open them in the Arduino IDE under **File > Examples > AgentRuntimeEdge**.
+
+## ESP-01 and ESP-01S
+
+The ESP-01 and ESP-01S are small modules with the same ESP8266 chip and the same RAM as a NodeMCU, but less flash, only two free pins, and no USB port. The sketch above runs on them with Lite after two small changes. Choose the ESP-01S if you can: it is easier to set up.
+
+| | ESP-01S | ESP-01 (older) |
+|--|---------|----------------|
+| Flash | Usually 1 MB | 512 KB or 1 MB |
+| On-board light | Usually on GPIO2, which the sketch can use | Usually on GPIO1, the serial output pin. Add your own LED on GPIO2. |
+| EN pin | Usually already connected on the module | Connect it to 3.3 V through a 10 kΩ resistor |
+
+<Note>
+  The sketch has been compiled for these modules, but not yet run on one.
+</Note>
+
+**1. Change two lines in the sketch.** The names `D3` and `D4` exist only on boards like the NodeMCU, so use the pin numbers instead:
+
+```cpp
+const int LED = 2;       // GPIO2; it is on when the pin is LOW
+const int BUTTON = 0;    // GPIO0
+```
+
+**2. Choose the board.** Under **Tools > Board**, choose **Generic ESP8266 Module**. Set **Flash Size** to **1MB (FS:none)**, or **512KB (FS:none)** for a module with 512 KB. With `arduino-cli`, use `--fqbn esp8266:esp8266:generic:eesz=1M`, or `eesz=512K`.
+
+The program built from this sketch is about 420 KB, so it fits in 512 KB too. Keep `AgentRuntimeEdgeLite.h`: the full version is about 495 KB, which leaves no flash on a 512 KB module for the files it keeps.
+
+**3. Wire it.**
+
+- **Power**: a steady 3.3 V supply that can give about 500 mA. Never use 5 V. The 3.3 V pin of many USB-to-serial adapters cannot give enough current, and the board then restarts when Wi-Fi starts.
+- **Uploading**: a USB-to-serial adapter with 3.3 V signals, or a USB programmer made for the ESP-01. Connect the adapter's TX to the module's RX, and its RX to the module's TX. To upload, hold GPIO0 to GND while you power the module on, then let go and restart it after the upload.
+- **Button**: a push button between GPIO0 and GND. The sketch's pull-up keeps the pin HIGH when the button is up.
+- **Light**, if your module has none on GPIO2: 3.3 V → resistor of about 1 kΩ → LED → GPIO2. The LED lights when the pin is LOW, as the sketch expects.
+
+GPIO0 and GPIO2 must both be HIGH when the module starts. So don't hold the button while it starts, and don't connect a relay to either pin: it can click when the module starts, or keep it from starting. With one button and one light, both free pins are used.
 
 ## When it does not work
 
