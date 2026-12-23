@@ -1,0 +1,162 @@
+---
+title: Storage API
+sidebarTitle: API
+description: Upload, list, download and delete files with curl and an API key.
+---
+
+The Storage API lets your code put files in your workspace and get them back.
+
+This lists your newest files:
+
+```bash
+curl "https://api.agentruntime.io/v1/work/files?limit=10" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN"
+```
+
+## Choose a key
+
+Create the key in **Settings**, then **API keys**. See [API authentication](/api/authentication). A key never does more than the person who made it.
+
+| Scope | Label in the dialog | What the key may do with files |
+|-------|---------------------|--------------------------------|
+| `work:read` | **Read work items** | List files, read their details, download |
+| `work:write` | **Write work items** | Upload, delete |
+| `files:upload` | **Upload files** | Upload new files only |
+
+The `work:*` scopes also cover tasks and boards, not only files. For an app that only adds files, use `files:upload`. A key that must upload and download needs `work:read` with `files:upload` or `work:write`.
+
+## Upload a file
+
+An upload takes three calls: ask for an upload address, send the bytes there, then confirm.
+
+```bash
+export AR_KEY="pat_YOUR_TOKEN"
+printf 'Hello from the API\n' > hello.txt
+SIZE=$(wc -c < hello.txt | tr -d ' ')
+```
+
+<Steps>
+  <Step title="Ask for an upload address">
+    ```bash
+    curl -X POST "https://api.agentruntime.io/v1/work/files/presign" \
+      -H "Authorization: Bearer $AR_KEY" \
+      -H "Content-Type: application/json" \
+      -d "{\"filename\": \"hello.txt\", \"mimeType\": \"text/plain\", \"sizeBytes\": $SIZE}"
+    ```
+
+    **What you should see:**
+
+    ```json
+    {
+      "fileId": "FILE_ID",
+      "storageKey": "STORAGE_KEY",
+      "uploadUrl": "UPLOAD_URL",
+      "uploadMode": "presigned_put",
+      "headers": { "Content-Type": "text/plain" },
+      "expiresAt": "…",
+      "maxBytes": 104857600
+    }
+    ```
+
+    The upload address works for 15 minutes.
+  </Step>
+  <Step title="Send the bytes">
+    Copy `uploadUrl` from the answer. Send the headers from the answer, and do not add your API key.
+
+    ```bash
+    curl -X PUT "UPLOAD_URL" \
+      -H "Content-Type: text/plain" \
+      --data-binary @hello.txt
+    ```
+
+    **What you should see:** status `200`.
+  </Step>
+  <Step title="Confirm">
+    ```bash
+    curl -X POST "https://api.agentruntime.io/v1/work/files/confirm" \
+      -H "Authorization: Bearer $AR_KEY" \
+      -H "Content-Type: application/json" \
+      -d "{\"fileId\": \"FILE_ID\", \"storageKey\": \"STORAGE_KEY\", \"filename\": \"hello.txt\", \"mimeType\": \"text/plain\", \"sizeBytes\": $SIZE}"
+    ```
+
+    **What you should see:** status `201` with the file record, including `id`, `filename`, `mimeType`, `sizeBytes` and `createdAt`. The file now shows on the **Storage** page.
+  </Step>
+</Steps>
+
+`filename`, `mimeType`, `fileId` and `storageKey` in the confirm call must match the first answer and your request. You can add `"metadata": { }`, a JSON object of your own.
+
+### Files over 16 MiB
+
+For a larger file, the first answer has `uploadMode` set to `presigned_multipart`, with an `uploadId`, a `partSize` and a list of `parts`.
+
+1. Cut the file into pieces of `partSize` bytes.
+2. `PUT` each piece to the `uploadUrl` of its `partNumber`. Keep the `ETag` response header of each.
+3. Call `POST /v1/work/files/multipart/complete` with `{"storageKey": "…", "uploadId": "…", "parts": [{"partNumber": 1, "etag": "…"}]}`.
+4. Call confirm as above.
+
+To give up, call `POST /v1/work/files/multipart/abort` with `storageKey` and `uploadId`.
+
+## List files
+
+```bash
+curl "https://api.agentruntime.io/v1/work/files?limit=100&offset=0" \
+  -H "Authorization: Bearer $AR_KEY"
+```
+
+**What you should see:** a JSON array of file records, newest first. `limit` is 1 to 500 and is 100 if you leave it out. Raise `offset` to read further.
+
+For one file, call `GET /v1/work/files/FILE_ID`.
+
+## Download a file
+
+```bash
+curl "https://api.agentruntime.io/v1/work/files/FILE_ID/presign-download" \
+  -H "Authorization: Bearer $AR_KEY"
+```
+
+**What you should see:**
+
+```json
+{ "fileId": "FILE_ID", "downloadUrl": "DOWNLOAD_URL", "expiresAt": "…" }
+```
+
+Fetch `downloadUrl` without your API key. It works for 15 minutes, and anyone who has it can read the file during that time.
+
+```bash
+curl -o hello-copy.txt "DOWNLOAD_URL"
+```
+
+## Delete a file
+
+<Warning>
+  A delete through the API happens at once. There is no undo. Rows and workflows that use the file no longer find it.
+</Warning>
+
+```bash
+curl -X DELETE "https://api.agentruntime.io/v1/work/files/FILE_ID" \
+  -H "Authorization: Bearer $AR_KEY"
+```
+
+**What you should see:**
+
+```json
+{ "archived": true, "blob_deleted": true, "deleted": true, "id": "FILE_ID", "kind": "file" }
+```
+
+This needs `work:write`. An upload-only key cannot do it.
+
+## Common problems
+
+| What you see | What to do |
+|--------------|------------|
+| `401` | The key is wrong or revoked. |
+| `403` | The key lacks the scope for this call, or your role does not allow it. |
+| `400` with "sizeBytes out of range" | Send the real size. It must be 1 byte to 100 MiB. |
+| `400` with `blob_not_found` | The bytes did not arrive. Send them again, then confirm. |
+| `400` with "sizeBytes mismatch" | The size you confirmed is not the size you uploaded. |
+
+## Next steps
+
+- [Storage overview](/storage/overview): the Console page and workflows
+- [Next.js store with databases and files](/guides/nextjs-store-with-databases-and-files): uploads from a server
+- [API authentication](/api/authentication): keys and scopes

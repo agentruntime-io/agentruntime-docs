@@ -1,0 +1,47 @@
+---
+title: Work
+description: See your workspace's open tasks and recent files, change a task's status, and open them in Space.
+---
+
+The **Work** page in the Console shows your workspace's open tasks and recent files, so you can check them and change a task's status. For full editing you open **Space**, the team workspace at [space.agentruntime.io](https://space.agentruntime.io).
+
+For example, a link from a chat opens one task on this page, at an address such as `https://console.agentruntime.io/work?task=TASK_ID`.
+
+## Open the page
+
+**Work** is not in the sidebar. Press **Ctrl+K** (**⌘K** on a Mac) and choose **Work** under **More**.
+
+## What is on the page
+
+- **Open tasks** lists tasks that are not done, with a count such as "5 active".
+- **Files** lists up to 12 of the workspace's files. These are the files you also see in [Storage](/storage/overview).
+- **Detail** shows the task or file you click.
+
+## Common tasks
+
+For a task, the **Detail** panel shows its title and description. You can:
+
+- Change its **Status** to **To do**, **In progress**, **Review** or **Done**. The change saves at once and you see "Status updated". A task set to **Done** leaves **Open tasks**.
+- Click **Open in Space** to edit it there.
+- Click **Archive**, then **Archive** again to confirm. The task is archived (soft-deleted), but links to it in chat remain. You see "Task archived".
+
+For a file, **Detail** shows the file's name, type and last update, with an **Open in Space** button.
+
+This page does not create tasks. Create and edit them in Space.
+
+## Who can use it
+
+Any project role (`project_viewer` and up) and `tenant_admin` can read. Changing a status or archiving a task needs `tenant_admin`, `project_contributor` or `project_admin`. The buttons also show to a `project_viewer`, but the change is refused.
+
+## Common problems
+
+| Problem | What to try |
+|---------|-------------|
+| You cannot find **Work** in the sidebar | It is not there. Use **Ctrl+K**. |
+| A task is missing | **Open tasks** hides tasks that are **Done**. |
+| A status change fails | You need the `project_contributor` role or higher. |
+
+## Next steps
+
+- [Storage](/storage/overview): all files of the workspace
+- [Roles and permissions](/platform/roles-permissions)

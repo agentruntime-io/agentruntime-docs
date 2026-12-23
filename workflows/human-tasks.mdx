@@ -16,6 +16,58 @@ A **human task** pauses a run until a person responds. Use it before anything wi
 3. A person answers it: approves, rejects, replies, or answers a question.
 4. The run **continues**, and later steps can read what the person said.
 
+<Explainer title="A reply that must not go out without a person">
+  <Actor id="draft" title="Draft the reply" icon="sparkles" />
+  <Actor id="human" title="Approve the reply" icon="user" />
+  <Actor id="send" title="Send the email" icon="mail" />
+
+  <Scenario title="Approved" token="reply">
+    <Moment at="draft" states="draft: running">A step writes a reply to the customer.</Moment>
+    <Moment at="human" badge="PAUSED" tone="wait" states="draft: done; human: waiting">The run stops here. The draft waits in Command Center under **Needs you**.</Moment>
+    <Moment at="human" badge="APPROVED" tone="ok" states="human: approved">A person reads the draft and clicks **Approve**.</Moment>
+    <Moment at="send" badge="SENT" tone="ok" states="send: done">The run continues and the email goes out.</Moment>
+
+```json
+{
+  "id": "approve",
+  "type": "human",
+  "timeout_s": 86400
+}
+```
+  </Scenario>
+
+  <Scenario title="Rejected" token="reply">
+    <Moment at="draft" states="draft: running">A step writes a reply to the customer.</Moment>
+    <Moment at="human" badge="PAUSED" tone="wait" states="draft: done; human: waiting">The run stops here, as before.</Moment>
+    <Moment at="human" badge="REJECTED" tone="bad" cut="send" states="human: rejected">A person clicks **Reject** and can give a reason.</Moment>
+    <Moment at="human" badge="NOT SENT" tone="bad" cut="send" states="send: skipped">Later steps are skipped. The run still ends as **Success**, because nothing broke. To make it fail instead, set `on_reject` to `fail_run`.</Moment>
+
+```json
+{
+  "id": "approve",
+  "type": "human",
+  "timeout_s": 86400,
+  "on_reject": "stop_branch"
+}
+```
+  </Scenario>
+
+  <Scenario title="Nobody answers" token="reply">
+    <Moment at="draft" states="draft: running">A step writes a reply to the customer.</Moment>
+    <Moment at="human" badge="PAUSED" tone="wait" states="draft: done; human: waiting">The run stops here, as before.</Moment>
+    <Moment at="human" badge="TIME IS UP" tone="bad" cut="send" states="human: timed out">Nobody answers within `timeout_s`, here 24 hours.</Moment>
+    <Moment at="human" badge="NOT SENT" tone="bad" cut="send" states="human: failed; send: not run">With **Keep waiting**, the step fails and the task is listed under **Missed**. Other timeout policies can reject the task or ask someone else.</Moment>
+
+```json
+{
+  "id": "approve",
+  "type": "human",
+  "timeout_s": 86400
+}
+```
+  </Scenario>
+</Explainer>
+
 ## Add an approval step
 
 <Steps>
@@ -23,7 +75,7 @@ A **human task** pauses a run until a person responds. Use it before anything wi
     In [Workflow Studio](/workflows/studio), add a **Human** step after the step that drafts the content, and connect them. The step's `type` is `human`.
   </Step>
   <Step title="Say what to review">
-    The Human step's settings in Studio do not have fields for the reviewer's message. Set it in the step's JSON, under `task_payload`: a `title` (a short summary) and a `message` (background details), so the reviewer can decide without opening anything else. Use templates to include the draft, for example `{{steps.draft.result.text}}`. To edit it, click **JSON** in the Studio toolbar (or **Edit JSON** in the JSON menu), change the step, and apply the change. See [JSON editor](/workflows/json-editor).
+    The Human step's settings in Studio do not have fields for the reviewer's message. Set it in the step's JSON, under `task_payload`: a `title` (a short summary), a `message` (one line of background), and a `body` (the text to review), so the reviewer can decide without opening anything else. Use templates to include the draft, for example `"body": "{{steps.draft.result.text}}"`. Command Center and Studio show `body` (or `content` or `text`) under the task. Text under other names is not shown there. To edit it, click **JSON** in the Studio toolbar (or **Edit JSON** in the JSON menu), change the step, and apply the change. See [JSON editor](/workflows/json-editor).
   </Step>
   <Step title="Choose who can answer">
     List the people who may answer under **Required approvers (user IDs)**.
@@ -71,7 +123,7 @@ Fields on a `human` step:
 | Field | Description |
 |---|---|
 | `task_type` | The kind of task. `approval` (default) is an approve/reject decision. |
-| `task_payload` | What the person sees: `title`, `message`, and any fields you want to show. Add `response` for a reply box. |
+| `task_payload` | What the person sees: `title`, `message`, and `body` for the text to review. Add `response` for a reply box. |
 | `approver` | Who may answer: `user_ids`, `agent_ids`, `any_member` and `allow_initiator`. With no `user_ids` or `agent_ids` and no `any_member`, nobody can answer. |
 | `timeout_s` | How long to wait before the timeout policy applies. Studio's default is 86400 (24 hours). |
 | `timeout_policy` | What to do when nobody answers in time |
@@ -83,13 +135,9 @@ Keep payloads short. Include enough for the reviewer to decide.
 
 ## Answer a task
 
-In Command Center, the **Needs you** list shows each task. For an approval, click **Approve** or **Reject**. **Reject** opens an optional **Reason** box. You can also answer from the run panel in Workflow Studio. The full guide to the inbox is in [Command Center](/workflows/command-center).
+Answer in [Command Center](/workflows/command-center) under **Needs you**, or in the run panel in Workflow Studio. For an approval, click **Approve** or **Reject**. **Reject** opens an optional **Reason** box.
 
-Click **View** on a task to see the run behind it before you decide. The side panel shows the task with its own **Approve** and **Reject** buttons, and a **Recent activity** list. It does not show the text you are approving, such as the draft reply. That is in Studio: click **Open in Studio**, then **View** next to the approval bar under the canvas.
-
-<Frame caption="The View panel of a task waiting for approval">
-  <img src="/images/workflows/command-center-view-panel.png" alt="The run side panel in Command Center with a Needs your approval task showing Approve and Reject buttons, and a Recent activity list" />
-</Frame>
+Click **View** on a task in Command Center to see the run behind it before you decide. [Command Center](/workflows/command-center#needs-you-answer-tasks) covers every kind of task, missed tasks, and the side panel.
 
 ## What downstream steps receive {#what-downstream-steps-receive}
 

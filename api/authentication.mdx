@@ -119,25 +119,22 @@ What the key may do on one table is everything that every matching rule allows, 
 
 In the Console, tick **Database rows**. A **Which data** list appears. For each rule choose the **Database** (or **All databases**), the **Tables** (or **All tables, including new ones**), and the **Actions** (**Read rows**, **Add rows**, **Change rows**, **Delete rows**). Click **Add rule** for more rules. The **Database app** template ticks `data:rows` and `files:upload` for you. The Console blocks a `data:rows` key with no rule.
 
-Through the API, send `scopes` and a `data` object when you create the key:
+You create keys while signed in to the Console. An API key cannot create another key. These are the scopes and rules of a storefront key, as the API stores them:
 
-```bash
-curl -X POST "https://api.agentruntime.io/v1/pats" \
-  -H "Authorization: Bearer pat_YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Shop storefront",
-    "scopes": ["data:rows"],
-    "data": {
-      "rules": [
-        { "database": "shop", "tables": ["products", "categories"], "actions": ["read"] },
-        { "database": "shop", "tables": ["newsletter"], "actions": ["insert"] }
-      ]
-    }
-  }'
+```json
+{
+  "name": "Shop storefront",
+  "scopes": ["data:rows"],
+  "data": {
+    "rules": [
+      { "database": "shop", "tables": ["products", "categories"], "actions": ["read"] },
+      { "database": "shop", "tables": ["newsletter"], "actions": ["insert"] }
+    ]
+  }
+}
 ```
 
-The answer, and the list of keys, show the rules for each `data:rows` key, one entry per database and table. Keys cannot be edited. To change the rules, create a new key and revoke the old one.
+The list of keys shows the rules for each `data:rows` key, one entry per database and table. Keys cannot be edited. To change the rules, create a new key and revoke the old one.
 
 Creating a key is refused with `400` and one of these `message` values:
 

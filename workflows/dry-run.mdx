@@ -1,9 +1,9 @@
 ---
 title: Dry-run validation
-description: Check a workflow for mistakes before you run it. What a dry-run checks, what it cannot prove, and how to fix its messages.
+description: Check a workflow for mistakes before you run or publish it. What a dry-run checks, what it cannot prove, and how to fix its messages.
 ---
 
-A **dry-run** checks that your workflow is well-formed. It does not call any tool or model, and it does not run your steps. It is the quickest way to catch typos, missing connections, and broken `{{…}}` templates.
+A **dry-run** checks that your workflow is well-formed. It does not call any tool or model, and it does not run your steps. It is the quickest way to catch typos, missing connections, and broken `{{…}}` templates. Do it after big edits, and before you [publish or share](/workflows/share-a-workflow) a workflow.
 
 **Who this is for:** anyone building a workflow in [Workflow Studio](/workflows/studio).
 
@@ -16,7 +16,7 @@ A **dry-run** checks that your workflow is well-formed. It does not call any too
     Open your workflow in Workflow Studio. If it needs start input, click **Setup** and fill in the values on the **Manual** tab. A dry-run checks `{{input.*}}` templates against these values.
   </Step>
   <Step title="Click Dry-run">
-    Click **Dry-run** in the toolbar. The run panel opens on the **Dry Run** tab.
+    Click **Dry-run** in the toolbar, next to **Run**. The button itself gives no feedback, so look at the bottom panel: it switches to the **Dry Run** tab.
 
     You should see a pass or fail result (for example **Dry-run failed** with **1 error**), the **Checks performed**, the **Run order**, and **Issues by step**. Each issue shows the step's id, a code such as `template_unknown_step`, and a message. **Copy report** and **JSON** at the top right copy or show the full report.
 
@@ -25,13 +25,23 @@ A **dry-run** checks that your workflow is well-formed. It does not call any too
     </Frame>
   </Step>
   <Step title="Fix and repeat">
-    Fix the issues, then click **Dry-run** again.
+    Fix the issues, then click **Dry-run** again. When there is nothing to fix, the tab is marked **Passed** and reads **Dry-run passed** with "no issues" and the time of the check. When you are ready, click **Publish**.
+
+    <Frame caption="A passed dry-run">
+      <img src="/images/workflows/build-first-dry-run-pass.png" alt="The Dry Run tab showing Dry-run passed with no issues and the list of checks performed" />
+    </Frame>
   </Step>
 </Steps>
 
 <Note>
   A dry-run is advice. Saving, running, and publishing are still allowed when it reports problems. The **Dry Run** tab shows the latest check of the **current canvas**. It is not a replay of the run you have selected, so a past run can show **Success** while the Dry Run tab shows errors from a later edit.
 </Note>
+
+## Why the steps show Success
+
+<Warning>
+  After a dry-run the canvas marks every step with a green **Success** badge. That is the same badge a real run uses, but **nothing ran**. No model was called, no connected tool was used, and nobody was asked to approve. To see real results, click **Run**.
+</Warning>
 
 ## Compile versus run
 
@@ -57,6 +67,8 @@ A **dry-run** checks that your workflow is well-formed. It does not call any too
 - That a tool, database, or model call will succeed
 - That a Lua script handles every possible input
 - That a child workflow is valid. Dry-run each child workflow on its own.
+
+A passed dry-run also does not mean the workflow produces the answer you want, that the connected account is signed in or has the right access, or that a person has approved anything.
 
 ## Template variables in a dry-run
 
@@ -102,4 +114,5 @@ Send the graph in `graph` and your start input in `params.trigger_payload`. The 
 
 - [Template intellisense](/workflows/template-intellisense)
 - [Step types](/workflows/step-types)
-- [Runs and observability](/workflows/runs-and-command-center)
+- [Run lifecycle](/workflows/runs-and-command-center)
+- [Share a workflow](/workflows/share-a-workflow): creating an outside link publishes.

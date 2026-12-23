@@ -1,32 +1,12 @@
 ---
-title: Databases, Storage and Work
-description: Keep structured data in workspace databases, store files, follow tasks, and let workflows read and write them.
+title: Databases in the Console
+sidebarTitle: Console
+description: Create a database and work with its rows, columns, CSV files, file columns, vector search and SQL.
 ---
 
-Three areas of the Console hold your workspace's data and work items:
+Use the **Databases** pages to create a database and look after its data without writing code. This page is the manual. For what a database is and who can use it, see the [overview](/databases/overview).
 
-| Area | What it holds | Where to open it |
-|------|---------------|------------------|
-| **Databases** | Tables of rows and columns, such as customers or orders | **Databases** in the sidebar |
-| **Storage** | Files, such as PDFs and spreadsheets | **Storage** in the sidebar |
-| **Work** | Tasks and files that you follow here and edit in Space | **Work** in the sidebar |
-
-**Who this is for:** anyone who sets up data for workflows, agents and apps, or who needs to check what is in it.
-
-**What you will do on this page:** create a database, edit its rows, import and export CSV files, run SQL, upload files, follow tasks, and connect all of it to a workflow.
-
-## Databases
-
-A **database** is a set of tables. Databases belong to your workspace, not to a single project. Agents and workflows in any project can use them once the database has an MCP instance, which the Console sets up when you create the database. See [How workflows use databases and storage](#how-workflows-use-databases-and-storage).
-
-### Who can use Databases
-
-- To see databases, you need `tenant_admin` or any project role (`project_viewer` and up).
-- To create a database, you need `tenant_admin`, `project_contributor` or `project_admin`.
-
-If you cannot create databases, the **Create database** button is greyed out. See [Roles and permissions](/platform/roles-permissions).
-
-### Create a database
+## Create a database
 
 <Steps>
   <Step title="Start">
@@ -61,13 +41,11 @@ Creating takes a few seconds and shows no progress indicator. You should see "Da
   <img src="/images/platform/databases-create-schema.png" alt="The Schema step of Create database with a refunds table and its columns id, customer, updated_at, updated_by and receipt. receipt has the type File with Any file as what it accepts, and its primary key, unique, auto and foreign key settings are greyed out" />
 </Frame>
 
-### Find your way around a database
+## Find your way around a database
 
 <Note>
-  The text at the top of the **Databases** list page still says Databases need a `tenantdata` MCP instance registered "with the matching `tenantdata_database_id`". The Console now does this when you create the database, so you can ignore that text. The database page also asks you to map the instance's ID in Studio when you import a workflow. See [How workflows use databases and storage](#how-workflows-use-databases-and-storage).
+  The text at the top of the **Databases** list page still says Databases need a `tenantdata` MCP instance registered "with the matching `tenantdata_database_id`". The Console now does this when you create the database, so you can ignore that text. The database page also asks you to map the instance's ID in Studio when you import a workflow. See [How workflows use a database](/databases/overview#how-workflows-use-a-database).
 </Note>
-
-The database page has a **Publish to marketplace** button at the top right. The Console does not say there what becomes public (the schema, or the rows too). Do not click it until you know.
 
 Click a database in the list to open it. The left panel has:
 
@@ -78,13 +56,19 @@ Click a database in the list to open it. The left panel has:
 
 Click a table to open it. Four tabs appear: **Data**, **Schema**, **SQL**, and **Data API**.
 
-On **Overview** the **Agent access** card says **Connected** when workflows can use the database. If it says **MCP not provisioned**, click **Provision MCP**. When connected, **Open instance** takes you to the MCP instance, and **Re-provision** sets it up again. **Show tenantdata tools (8)** lists the tools workflows can call. To stop agents using a database, click **Archive database** and confirm. Archiving keeps the row data, and agents lose access.
+On **Overview** the **Agent access** card says **Connected** when workflows can use the database. If it says **Not connected**, the page shows **MCP not provisioned**: click **Provision MCP**. When connected, **Open instance** takes you to the MCP instance, and **Re-provision** sets it up again. **Show tenantdata tools (8)** lists the tools workflows can call. To stop agents using a database, click **Archive database** and confirm. Archiving keeps the row data, and agents lose access.
 
 <Frame caption="A database overview, with Agent access connected">
   <img src="/images/platform/databases-overview.png" alt="A database overview page showing Agent access as Connected, the database key, the MCP instance ID, and links to the schema JSON, migration history and technical details" />
 </Frame>
 
-### The Data tab
+## Publish to marketplace
+
+The database page has a **Publish to marketplace** button at the top right. It publishes the **structure** of the database, not its rows. The package holds the database name and ID and your tables and columns, with their settings such as default values. Check that a default value does not hold anything private.
+
+The dialog, **List database on Marketplace**, asks for a **Package ID**, a **Version** and a **Visibility**. **Organization marketplace** is selected when it opens. The other choices are **Share link only (unlisted)** and **Public marketplace**. Click **List on Marketplace**.
+
+## The Data tab
 
 <Frame caption="The Data tab">
   <img src="/images/platform/databases-data-tab.png" alt="The Data tab of a refunds table with Data, Schema, SQL and Data API tabs, a toolbar with search, Columns, Filter, refresh, Live, CSV and Insert row, and two rows" />
@@ -108,13 +92,17 @@ The **Data** tab shows a table's rows in a grid. Above the grid:
 | **Insert row** | Opens a form to add one row |
 | **Delete (N)** | Appears when you select rows. It deletes them. |
 
-Below the grid, you see which rows are showing, for example `1–25 of 120`. Choose **25 / page**, **100 / page** or **500 / page**, and use the arrows to move between pages.
+Below the grid, you see which rows are showing, for example `1–25 of 120`. Choose **25 / page**, **100 / page** (the default) or **500 / page**, and use the arrows to move between pages.
 
-#### Filters
+<Warning>
+  Use **25 / page** or **100 / page**. The API behind the grid returns at most 100 rows in one request, so with **500 / page** the grid shows up to 100 rows, and paging or **Export all (filtered)** can skip rows.
+</Warning>
+
+### Filters
 
 Click **Filter**, then **Add condition**. Pick a column, an operator (**equals**, **not equals**, **contains**, `>`, `<`, **is null**, **is not null**), and a value. On a [list column](#list-columns) the operators are **has all of**, **has any of**, **at least N items**, **at most N items**, **is null** and **is not null**. For **has all of** and **has any of**, type the values separated by commas, such as `summer, linen`. Conditions in one group must all match (**Match group (AND)**). Click **Add OR group** to add another group. A row matches if it fits any group. Active filters, searches and similarity searches appear as chips under the toolbar. Click the **×** on a chip to remove it. The search box does not search list columns. Use a filter instead.
 
-#### List columns
+### List columns
 
 A list column holds several values of one type, such as tags or sizes. In the grid, each item shows as a chip. An empty list shows `[]`.
 
@@ -129,7 +117,7 @@ If the column has a maximum, a counter shows how many items you use out of it. I
 
 In **+ New row**, type a list as values separated by commas, such as `red, blue`, or as a JSON array. In **Insert row**, list columns use the same list editor. CSV export writes a list as a JSON array. CSV import reads a JSON array or comma-separated values.
 
-#### Edit rows
+### Edit rows
 
 - **Edit a cell:** double-click it, or click it and press Enter. Press Enter to save, or Esc to cancel. Clicking elsewhere also saves.
 - **Boolean columns** are switches. They save as soon as you flip them.
@@ -146,7 +134,7 @@ In **+ New row**, type a list as values separated by commas, such as `red, blue`
 - **Duplicate or delete a row:** hover over the row and use the icons at its right. Deleting asks you to confirm.
 - **Delete many rows:** tick the checkboxes at the left, then click **Delete (N)**.
 
-#### Grid keys
+### Grid keys
 
 Click a cell to focus it, then use:
 
@@ -158,7 +146,7 @@ Click a cell to focus it, then use:
 
 The keys do nothing while you edit a cell or type in a field.
 
-#### Sort, pin and hide columns
+### Sort, pin and hide columns
 
 Click a column header to sort. The first click sorts ascending, the second descending, and the third clears the sort. Right-click a header to open a menu:
 
@@ -172,7 +160,7 @@ Click a column header to sort. The first click sorts ascending, the second desce
 
 The Console remembers pinned and hidden columns, and your page size, in your browser. They are not shared with teammates.
 
-#### Export and import CSV
+### Export and import CSV
 
 Click **CSV** above the grid.
 
@@ -184,7 +172,7 @@ Exports include every column, including hidden ones, with a header row.
 
 To import, the first row is read as the header only if every name in it matches a column of the table. If not, the file is read in the table's column order and the first row counts as data. Empty cells and empty rows are skipped. You should see "Imported N rows". If the file has no usable rows, you see "No rows found in CSV".
 
-#### File columns
+### File columns
 
 A file column shows its files in the grid: a small thumbnail for an image, the name and size for any other file, and **missing file** when the file no longer exists. Click a file to open it in a new tab. Copy, **Expand** and CSV exports give the file ids, not links.
 
@@ -201,7 +189,7 @@ To add a row with files, use **Insert row**: file columns there have the same up
 
 Deleting a row that holds files asks first. The dialog says how many files go with the row and that a file another row still uses is kept. Tick **Keep the files** to delete only the row. When files were deleted, you see a message such as "Row deleted. 2 files deleted from Files".
 
-#### Vector similarity search
+### Vector similarity search
 
 If a table has a **vector** column, **Similarity** appears. It orders rows by how close they are to a vector you give.
 
@@ -219,7 +207,7 @@ If a table has a **vector** column, **Similarity** appears. It orders rows by ho
 
 A chip such as `similarity: embedding (L2 distance)` shows above the grid. Click **Clear** in the popover, or the **×** on the chip, to turn it off. Column sorting is off while a similarity search is active.
 
-### The Schema tab
+## The Schema tab
 
 The **Schema** tab shows the selected table's columns. You can change a column's type, whether it can be empty, its default, whether it is unique, and its references to other tables, or rename it. Primary key columns are fixed after the table is created.
 
@@ -231,7 +219,7 @@ You cannot change a list column to a single-value column, or a single-value colu
 
 Schema changes apply as soon as you make them. You see "Schema updated". Dropping a column asks you to confirm and cannot be undone.
 
-### The SQL tab
+## The SQL tab
 
 The **SQL** tab runs SQL against the selected database. It starts with a query for the open table, such as `SELECT * FROM "schema"."table" LIMIT 100`.
 
@@ -250,7 +238,7 @@ If the query fails, the tab shows **Query failed** with the reason.
 SQL you run in the **SQL** tab skips the rules for file columns: ids aren't checked, and a file you remove or overwrite is not deleted right away. A daily clean-up deletes a file that was uploaded in a file cell once no row in any of the workspace's databases uses it and it is more than a day old. Only files uploaded in a file cell are cleaned up this way, and never one kept with **Keep the files**. Change file columns in the **Data** tab or through the API. The tab shows this note when the database has a file column.
 </Note>
 
-### The Data API tab
+## The Data API tab
 
 The **Data API** tab helps you call a table over HTTP from your own code. It builds an example request. It does not send one.
 
@@ -261,97 +249,9 @@ The **Data API** tab helps you call a table over HTTP from your own code. It bui
 
 When you open the tab, it starts from the search, filters, sorting and page size you set on the **Data** tab.
 
-The example uses a placeholder (`YOUR_TOKEN_HERE`) in place of a real key. Replace it with an [API key](/api/authentication). Listing and counting need the `mcp:read` scope. Insert, update and delete need `mcp:write`. If you can edit project resources (`project_contributor` or higher), the tab also lists your keys that have the right scope under **API key (reference)**, or links to **Settings → API keys** if you have none.
-
-## Storage
-
-**Storage** holds files for your workspace. The files are stored separately from other workspaces.
-
-<Steps>
-  <Step title="Open Storage">
-    Click **Storage** in the sidebar. A new workspace shows **No files yet**.
-  </Step>
-  <Step title="Upload a file">
-    Click **Upload file** (or **Upload your first file**) and choose a file. You should see "File uploaded".
-  </Step>
-</Steps>
-
-<Frame caption="Storage in a new workspace">
-  <img src="/images/platform/storage-empty.png" alt="The Storage page with the text No files yet and an Upload your first file button" />
-</Frame>
-
-<Frame caption="Storage after an upload">
-  <img src="/images/platform/storage-file-listed.png" alt="The Storage page with one file listed, showing its name, size, type, when it was added and an ID chip, with download and trash icons on the row" />
-</Frame>
-
-| Task | How |
-|------|-----|
-| **Search** | Type in **Search by name, type, or ID…**. It matches the file name, the type, and the ID. |
-| **Download** | Click the download icon on a file's row. The file opens in a new tab. |
-| **Delete** | Click the trash icon on a file's row. The file is removed straight away. **There is no confirmation and no undo.** |
-
-<Warning>
-  **Deleting a file cannot be undone, and nothing asks you first.** The download and trash buttons are icon-only and sit next to each other on the row. Agents and workflows read the files here, so removing one by mistake can break a running automation. Check which workflows use a file before you delete it. A **File uploaded** message appears about eight seconds after an upload, and **File removed** after a delete, but the delete message has no **Undo**.
-</Warning>
-
-Each row shows the file name, its size, its type, and when it was added, plus a short ID chip. The list shows up to 200 files.
-
-To see the list you need `tenant_admin` or any project role (`project_viewer` and up). To upload and delete you need `tenant_admin`, `project_contributor` or `project_admin`. Without that, **Upload file** is greyed out and the trash icon is hidden.
-
-The page also has a **View MCP instance** link once the workspace's `storage` MCP instance exists. Opening **Storage** asks the Console to set that instance up if needed.
-
-## Work
-
-**Work** shows the tasks and files for your workspace. You follow them here, and you open **Space** for full editing. Space is the team workspace at [space.agentruntime.io](https://space.agentruntime.io).
-
-The page has two lists and a **Detail** panel:
-
-- **Open tasks** lists every task that is not done, with a count such as "5 active".
-- **Files** lists up to 12 of the workspace's files. These are the files you also see in **Storage**.
-- **Detail** shows the task or file you click.
-
-For a task, the **Detail** panel shows its title and description. You can:
-
-- Change its **Status** to **To do**, **In progress**, **Review** or **Done**. The change saves at once and you see "Status updated". A task set to **Done** leaves **Open tasks**.
-- Click **Open in Space** to edit it there.
-- Click **Archive**, then **Archive** again to confirm. The task is archived (soft-deleted), but links to it in chat remain. You see "Task archived".
-
-For a file, **Detail** shows the file's name, type and last update, with an **Open in Space** button.
-
-This page does not create tasks. Create and edit them in Space. Links from chat can open this page on a specific task or file.
-
-## How workflows use databases and storage
-
-Workflows reach a database or the file store through an MCP instance, the same way they reach any connector. See [MCP instances](/integrations/mcp-instances) and [step types](/workflows/step-types).
-
-- **Databases.** Each database has its own MCP instance, called a `tenantdata` instance. The Console creates it with the database. Add an `mcp` step, choose that database's instance, and choose one of the `tenantdata_*` tools: `tenantdata_health`, `tenantdata_get_contract`, `tenantdata_select`, `tenantdata_select_one`, `tenantdata_insert`, `tenantdata_update`, `tenantdata_delete`, or `tenantdata_count`. When you import a workflow that uses these tools, map them to the instance of the database you want to use, not to another database connector. The `where` of `tenantdata_select`, `tenantdata_select_one`, `tenantdata_update`, `tenantdata_delete` and `tenantdata_count` takes the same filter as the HTTP API. See [Filters](/guides/nextjs-store-with-databases-and-files#filters).
-- **Deleting rows.** `tenantdata_delete` is off by default on a database's MCP instance. A call fails with "delete operations are disabled for this database's MCP instance". An AI assistant turns it on with the Platform MCP tool `tenantdata_mcp_provision` and `allow_delete: true`. For a database that already has an instance, the same call changes the setting, and `allow_delete: false` turns it off again. The setting covers every workflow and agent that uses that instance. A delete also removes the files named in the file columns of the deleted rows (set `keep_files: true` on the call to keep them), and it cannot be undone.
-- **Safety cap.** `limit` on `tenantdata_delete` and `tenantdata_update` is a real cap. If more rows match than `limit`, nothing changes and the call fails. Without `limit` there is no cap. `tenantdata_insert` takes up to 100 rows per call.
-- **Storage.** The workspace has one `storage` MCP instance. Add an `mcp` step, choose that instance, and choose a tool whose name starts with `storage_`, such as `storage_list` or `storage_presign_put`.
-- **Apps.** An [app](/platform/apps) can show a table from a database. Use the **Show data** starter, or click **Data** in App Studio.
-
-## AI assistants
-
-An AI assistant can work with databases and files through [Platform MCP](/api/platform-mcp). The `tenantdata_*` tools list and create databases and change their schema. The `files_*` tools list, upload and download work files. The [Platform MCP authoring skills](/api/platform-mcp-authoring-skills) include a guide for designing a database.
-
-## Common problems
-
-| Problem | What to try |
-|---------|-------------|
-| **Create database** is greyed out | You need the `project_contributor` role or higher. Ask a workspace admin. |
-| Workflows cannot reach a database | Open its **Overview**. If the **Agent access** card says **MCP not provisioned**, click **Provision MCP**. |
-| **Similarity** is missing | The table has no vector column. Add one in the **Schema** tab. |
-| The query vector is rejected | It must be a JSON array of numbers with exactly as many numbers as the column's dimensions. |
-| **Query failed** on the **SQL** tab | Read the message. To change data, turn off **Read-only mode**. Structure changes and several statements at once are blocked. |
-| The CSV import adds nothing | You see "No rows found in CSV" if the file has no data rows. Check that the file has a header row with the column names, or rows in the table's column order. |
-| A cell will not edit | Primary key columns cannot be edited, and a table may not allow updates. |
-| **Upload file** is greyed out | You need the `project_contributor` role or higher. Ask a workspace admin. |
-| A task is missing from **Work** | **Open tasks** hides tasks that are **Done**. |
+The example uses a placeholder (`YOUR_TOKEN_HERE`) in place of a real key. Replace it with an [API key](/api/authentication). The tab names the `mcp:read` scope for listing and counting, and `mcp:write` for insert, update and delete. Those scopes reach every database in the workspace. For your own app, use a narrower [database key](/api/authentication#database-keys) instead, as in the [quick start](/databases/quickstart). If you can edit project resources (`project_contributor` or higher), the tab also lists your keys that have the right `mcp` scope under **API key (reference)**, or links to **Settings → API keys** if you have none.
 
 ## Next steps
 
-- [Apps and App Studio](/platform/apps): show a table on a screen
-- [MCP instances](/integrations/mcp-instances): how instances and profiles work
-- [Step types](/workflows/step-types): the `mcp` step
-- [API authentication](/api/authentication): API keys and scopes
-- [Platform MCP](/api/platform-mcp): let an AI assistant manage databases and files
+- [Databases quick start](/databases/quickstart): call your database from code
+- [Databases overview](/databases/overview): access, limits and common problems

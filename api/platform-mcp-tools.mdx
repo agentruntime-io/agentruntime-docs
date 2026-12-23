@@ -1,0 +1,418 @@
+---
+title: Platform MCP tools
+description: Every tool an AI assistant gets from Platform MCP, grouped by area.
+---
+
+[Platform MCP](/api/platform-mcp) offers **252 tools**. You do not need to remember them: describe what you want, and the assistant picks. Use this page to check whether something is possible.
+
+## Who can use a tool
+
+- **Your token and role decide.** A tool calls the AgentRuntime API as you. A call returns `403` when your scope or role is too low. See [Scopes for a token](/api/platform-mcp#scopes-for-a-token).
+- **Sensitive tools.** 42 tools are marked **Sensitive** below. They create or show secrets, start billed runs through triggers, or widen what a device or workflow may do. The server can switch them off. If your assistant does not list one, or says it is not available, do that task in the [Console](https://console.agentruntime.io).
+- **Not available.** There are no tools for memory, for reading a connection's secrets, or for changing agent call rules.
+
+## Start, workspaces, and projects
+
+| Tool | What it does |
+|------|--------------|
+| `ar_get_started` | Returns your workspace, projects, what you may do, and suggested plans. Call it first |
+| `ar_health_summary` | Check that the AgentRuntime API answers |
+| `ar_workspaces_list` | List the workspaces you can use (sign-in connections only) |
+| `ar_workspace_switch` | Move the connection to another workspace or project (sign-in connections only) |
+| `projects_list` | List the projects you can see |
+| `ar_builtin_tools_list` | List the built-in tools that workflows can use |
+
+## Workflows
+
+| Tool | What it does |
+|------|--------------|
+| `workflows_list` | List workflows |
+| `workflows_get` | Read one workflow, the draft or a published version |
+| `workflows_create` | Create a workflow |
+| `workflows_update` | Change the draft. The next draft run uses the change |
+| `workflows_archive` | Archive a workflow |
+| `workflows_validate` | Check a workflow without running it |
+| `workflows_graph_schema` | Get the JSON Schema for workflow steps |
+| `workflows_authoring_contract` | Get the rules for writing a workflow |
+| `workflows_llm_step_contract` | Get the shape of an LLM step's result |
+| `workflows_publish_version` | Freeze the draft as a numbered version |
+| `workflows_list_versions` | List published versions |
+| `workflows_list_revisions` | List the draft's save history |
+| `workflows_restore_revision` | Put an earlier save back into the draft |
+| `workflows_package_update_preview` | Preview the update of a workflow installed from the marketplace |
+| `workflows_package_update` | Update an installed workflow to a newer package version |
+| `workflows_package_install_update` | Turn automatic updates on or off for an installed workflow |
+
+## Runs
+
+| Tool | What it does |
+|------|--------------|
+| `workflow_run` | Start a run, and optionally wait for it |
+| `workflow_await` | Wait for a run that is already going |
+| `workflow_inspect` | Read what a run did and what it waits for |
+| `workflows_execute_command` | Lower-level start, pause, resume, and stop |
+| `workflows_list_runs` | List one workflow's runs |
+| `runs_list_tenant` | List runs across the workspace |
+| `runs_get_summary` | Get a run's status |
+| `runs_list_events` | List a run's events |
+| `runs_get_context` | Read a run's step results and errors |
+| `workflows_stream_websocket` | Read a short window of live events from a workflow |
+
+## Tasks and approvals
+
+A task is a step that waits for a person to decide.
+
+| Tool | What it does |
+|------|--------------|
+| `tasks_list_pending` | List the tasks waiting in the workspace |
+| `tasks_list_pending_run` | List the tasks waiting in one run |
+| `tasks_complete` | Approve or reject a task |
+| `workflow_approve` | Approve or reject a run's task, after you have seen it |
+
+## Connector catalog
+
+A connector is an app your workflows can call, such as Gmail or Postgres.
+
+| Tool | What it does |
+|------|--------------|
+| `catalog_connectors_browse` | List connectors: ready, needing a connection, or not added yet |
+| `catalog_tools_search` | Find connector tools by name or keyword |
+| `catalog_tools_schema` | Get the input and output fields of up to 20 connector tools |
+| `catalog_tools_list` | List connector tools |
+| `catalog_platform_catalog_list` | List the platform's connector catalog |
+| `catalog_platform_config_get` | Read the platform settings for connectors |
+
+## MCP instances and config profiles
+
+An instance is a connector installed in your workspace. A config profile says which credentials and settings the instance uses.
+
+| Tool | What it does |
+|------|--------------|
+| `catalog_instances_list` | List instances |
+| `catalog_instances_create` | Add an instance |
+| `catalog_instances_update` | Change an instance |
+| `catalog_instances_archive` | Archive an instance |
+| `catalog_instances_archive_all_for_platform_server` | Archive every instance of one platform connector |
+| `catalog_instances_resolve` | Look up the instance a step would use |
+| `catalog_instances_resolve_by_url` | Look up an instance by server URL |
+| `catalog_instances_credential_status_get` | Check whether an instance has working credentials set |
+| `catalog_instances_wire_connection` | Attach a connection to an instance |
+| `catalog_instances_connect_and_wire` | Create a connection and attach it to an instance in one call |
+| `catalog_config_profiles_list` | List an instance's config profiles |
+| `catalog_config_profiles_create` | Create a config profile |
+| `catalog_config_profiles_get` | Read a config profile |
+| `catalog_config_profiles_update` | Change a config profile |
+| `catalog_config_profiles_delete` | Delete a config profile |
+| `catalog_config_profiles_set_active` | Choose the profile the instance uses |
+| `catalog_config_profiles_promote_inline_to_connection` | Move values typed into a profile to a saved connection |
+| `catalog_config_resolve_test` | Test how an instance's settings resolve |
+
+## Your own MCP servers
+
+For servers you run yourself. See [Build an MCP server](/integrations/build-an-mcp-server).
+
+| Tool | What it does |
+|------|--------------|
+| `catalog_servers_list` | List MCP servers |
+| `catalog_servers_create` | Register a server |
+| `catalog_servers_get` | Read a server |
+| `catalog_servers_update` | Change a server |
+| `catalog_servers_archive` | Archive a server |
+| `catalog_servers_unarchive` | Restore an archived server |
+| `catalog_servers_create_version` | Publish a new version of a server's tool list |
+| `catalog_servers_discover` | Ask a server for its tools |
+| `catalog_servers_validate` | Run the checks on a server |
+| `catalog_servers_list_connections` | List the connections that work with a server |
+| `catalog_servers_validate_connection` | Test one connection against a server |
+| `catalog_servers_schema_status_get` | See whether a server's tools changed |
+| `catalog_servers_schema_status_refresh` | Check again now |
+
+## Connections
+
+A connection is a saved set of credentials for an app.
+
+| Tool | What it does |
+|------|--------------|
+| `catalog_connections_list` | List connections |
+| `catalog_connections_create` | Create a connection |
+| `catalog_connections_update` | Change a connection |
+| `catalog_connections_delete` | Delete a connection |
+| `catalog_connection_templates_list` | List connection templates |
+| `catalog_connection_templates_create` | Create a connection template |
+| `catalog_connection_templates_get` | Read a connection template |
+| `catalog_connection_templates_update` | Change a connection template |
+| `catalog_connection_templates_delete` | Delete a connection template |
+| `connections_oauth2_providers_list` | List the apps that connect by sign-in |
+| `connections_provider_config_get` | Read the sign-in settings for one app |
+| `connections_provider_start` | Start a sign-in connection |
+| `connections_provider_complete` | Finish a sign-in connection |
+| `connections_google_config_get` | Read the Google sign-in settings |
+| `connections_google_oauth_url` | Get the Google sign-in link |
+| `connections_google_complete` | Finish a Google connection |
+| `connections_google_account_get` | Read a connected Google account |
+| `connections_google_account_update_services` | Add or remove Google services on an account |
+| `connections_google_account_put_services` | Replace the list of Google services on an account |
+| `connections_whatsapp_config_get` | Read the WhatsApp setup settings |
+| `connections_whatsapp_complete` | Finish a WhatsApp connection |
+| `connections_whatsapp_manual` | Connect WhatsApp by entering its details |
+| `tenant_integrations_acquisition_get` | Read how your workspace gets credentials for an app |
+| `tenant_integrations_acquisition_put` | Change how your workspace gets credentials for an app |
+
+## Models
+
+| Tool | What it does |
+|------|--------------|
+| `llm_provider_keys_catalog` | List the accounts models can use: the platform's and your workspace's |
+| `connection_uses_list` | See which connections serve models and voice |
+| `connection_uses_set` | Switch a connection on or off for models or voice. Needs permission to manage model keys (`llm:write` on a token) |
+
+## Databases
+
+Workspace databases that workflows and apps read and write. There are no tools that read or change rows here: a workflow does that through the database's MCP instance.
+
+| Tool | What it does |
+|------|--------------|
+| `tenantdata_databases_list` | List databases |
+| `tenantdata_databases_create` | Create a database with its first tables |
+| `tenantdata_api_contract_get` | Read a database's published tables and columns |
+| `tenantdata_schema_migrate_preview` | Preview a schema change |
+| `tenantdata_schema_migrate` | Apply a schema change |
+| `tenantdata_mcp_provision` | Create the MCP instance that workflows use for a database |
+| `tenantdata_logical_schema` | Get the JSON Schema for describing tables |
+| `tenantdata_idempotency_patterns` | Get guidance on writing rows safely when a step repeats |
+
+## Files
+
+| Tool | What it does |
+|------|--------------|
+| `files_list` | List files |
+| `files_get` | Read one file's details |
+| `files_upload_content` | Upload a small file in one call (up to 5 MiB) |
+| `files_presign` | Start a larger upload |
+| `files_confirm` | Finish a larger upload |
+| `files_presign_download` | Get a temporary download link |
+| `files_mcp_provision` | Create the MCP instance that workflows use for files |
+
+## Apps
+
+| Tool | What it does |
+|------|--------------|
+| `surfaces_apps_list` | List apps |
+| `surfaces_apps_create` | Create an app |
+| `surfaces_apps_get` | Read an app |
+| `surfaces_apps_update` | Change an app |
+| `surfaces_apps_put_view` | Create or replace a screen (view) |
+| `surfaces_apps_get_view` | Read a view |
+| `surfaces_apps_put_query` | Create or replace a database query used by the app |
+| `surfaces_apps_get_query` | Read a query |
+| `surfaces_apps_list_gate_bindings` | List which views are shown for which approval steps |
+| `surfaces_apps_put_gate_bindings` | Set which views are shown for which approval steps |
+| `surfaces_apps_publish_package` | Publish the app as a package |
+| `surfaces_render` | Preview a view |
+| `surfaces_schema_catalog` | Get the links to the app file schemas |
+
+## Marketplace
+
+A package is a workflow or database recipe that others can install.
+
+| Tool | What it does |
+|------|--------------|
+| `marketplace_install_plan` | Check what an install would need |
+| `marketplace_install_apply` | Install a package |
+| `marketplace_workflow_packages_publish` | Publish a workflow as a package |
+| `marketplace_workflow_package_versions` | List a workflow package's versions |
+| `marketplace_database_packages_publish` | Publish a database recipe |
+| `marketplace_database_packages_list` | List database recipes |
+| `marketplace_database_packages_lookup` | Read one database recipe by its ID |
+
+## Triggers
+
+A trigger starts a workflow when something happens.
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `triggers_catalog` | List what can start a workflow |  |
+| `triggers_list` | List triggers |  |
+| `triggers_fires` | Read a trigger's activity |  |
+| `triggers_create` | Create a trigger | Yes |
+| `triggers_update` | Change a trigger | Yes |
+| `triggers_delete` | Delete a trigger and its history |  |
+| `triggers_pause` | Stop a trigger from firing |  |
+| `triggers_resume` | Switch a trigger on again |  |
+| `triggers_test` | Send a sample event. This starts a real run | Yes |
+| `triggers_replay` | Run a past event again. This starts a real run | Yes |
+
+## Secrets
+
+No tool returns a secret's value. See [API authentication](/api/authentication) for scopes.
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `vault_secrets_list` | List secret names, key names, and versions |  |
+| `secret_refs_check` | Check that a secret reference resolves |  |
+| `vault_secret_versions` | Read a secret's history and settings |  |
+| `vault_secrets_deleted_list` | List recently deleted secrets |  |
+| `vault_secrets_upsert` | Create or change a secret | Yes |
+| `vault_secrets_delete` | Delete a secret | Yes |
+| `vault_secret_restore` | Make an earlier version current again | Yes |
+| `vault_secret_undelete` | Bring back a deleted secret | Yes |
+| `vault_secret_settings_update` | Change a secret's description, labels, kept versions, or expiry | Yes |
+
+## API keys
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `pats_list` | List API keys (personal access tokens) |  |
+| `pats_create` | Create a key. The answer contains the key itself | Yes |
+| `pats_reveal` | Show an existing key again | Yes |
+| `pats_revoke` | Revoke a key |  |
+
+## Analytics
+
+| Tool | What it does |
+|------|--------------|
+| `analytics_live_runs` | Runs in progress now |
+| `analytics_success_rate` | Share of runs that succeed |
+| `analytics_execution_duration` | How long runs take |
+| `analytics_runs_count` | Number of runs |
+| `analytics_steps_executed` | Number of steps run |
+| `analytics_credits_consumed` | Credits used |
+| `analytics_runs_timeseries` | Runs over time |
+| `analytics_usage_timeseries` | Usage over time |
+
+## Chat rooms
+
+Needs the `chat:read` and `chat:write` scopes. See [Let Claude sessions talk through a chat room](/ai/claude-sessions-chat).
+
+| Tool | What it does |
+|------|--------------|
+| `chat_create_conversation` | Create a private room with only you in it |
+| `chat_list_conversations` | List your rooms |
+| `chat_list_messages` | Read a room's messages |
+| `chat_send_message` | Post to a room |
+
+## Agent call rules
+
+| Tool | What it does |
+|------|--------------|
+| `agent_call_policy_get` | Read the workspace's rules for which agents may call which on Workbench machines |
+
+## Devices: endpoints and setup
+
+An endpoint is the board or computer that connects to AgentRuntime. It holds one or more devices. Reading needs the `edge:read` permission. Most changes need `edge:write`, which workspace owners and admins hold. No tool here sends a command to a single device: workflows and agents do that through the `devices` connector. See [Devices](/devices/overview).
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `edge_endpoints_list` | List endpoints |  |
+| `edge_endpoints_get` | Read one endpoint and its devices |  |
+| `edge_endpoints_create` | Add an endpoint. Returns its secret | Yes |
+| `edge_endpoints_batch_create` | Add up to 500 endpoints at once. Returns their secrets | Yes |
+| `edge_endpoints_approve` | Approve a board that is waiting to join | Yes |
+| `edge_endpoints_allow_reprovision` | Let a board claim its endpoint again for 24 hours | Yes |
+| `edge_endpoints_revoke` | Switch an endpoint off for good |  |
+| `edge_endpoints_rotate` | Issue a new secret. The old one stops at once | Yes |
+| `edge_endpoints_rekey` | Rotate the key with no downtime |  |
+| `edge_key_rotation_get` | See key rotation settings and status |  |
+| `edge_key_rotation_set` | Set how often keys rotate | Yes |
+| `edge_provisioning_keys_list` | List provisioning keys (one key for a batch of boards) |  |
+| `edge_provisioning_keys_get` | Read one provisioning key's settings, not the key |  |
+| `edge_provisioning_keys_create` | Create a provisioning key | Yes |
+| `edge_provisioning_keys_revoke` | Stop a provisioning key |  |
+
+## Devices: capabilities, commands, and events
+
+A capability is what a device says it can do.
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `edge_resources_list` | List devices |  |
+| `edge_resources_get` | Read one device |  |
+| `edge_capabilities_set` | Declare what an endpoint's devices can do | Yes |
+| `edge_capabilities_approve` | Approve a device's new capabilities | Yes |
+| `edge_capabilities_reject` | Reject a device's new capabilities |  |
+| `edge_grants_list` | List who may use a device |  |
+| `edge_grants_create` | Let a workflow, agent, project, or person use a device | Yes |
+| `edge_grants_delete` | Remove that access |  |
+| `edge_commands_list` | Read a device's command history |  |
+| `edge_command_get` | Read one command and its status |  |
+| `edge_command_policy_get` | Read a command's approval and delivery setting |  |
+| `edge_command_policy_set` | Set whether a command needs approval | Yes |
+| `edge_command_delivery_set` | Set how a command is delivered | Yes |
+| `edge_approval_reuse_get` | Read how long an approval is reused |  |
+| `edge_approval_reuse_set` | Set how long an approval is reused | Yes |
+| `edge_desired_state_set` | Set the state a device should be in | Yes |
+| `edge_events_list` | Read a device's or endpoint's event history |  |
+| `edge_history_settings_get` | Read how much history is kept |  |
+| `edge_history_settings_set` | Set how much history is kept | Yes |
+
+## Devices: third-party MQTT devices and profiles
+
+An adapter maps an MQTT device that does not run AgentRuntime code. A profile describes one kind of device.
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `edge_adapter_templates_list` | List adapter templates |  |
+| `edge_endpoints_create_adapted` | Add a third-party MQTT device | Yes |
+| `edge_endpoint_adapter_get` | Read an endpoint's mapping |  |
+| `edge_endpoint_adapter_set` | Set an endpoint's mapping | Yes |
+| `edge_endpoint_adapter_preview` | Test the mapping on one sample message |  |
+| `edge_endpoint_adapter_delete` | Remove the mapping |  |
+| `edge_profiles_list` | List device profiles |  |
+| `edge_profiles_get` | Read one profile |  |
+| `edge_profiles_create` | Create a profile |  |
+| `edge_profiles_update` | Rename or describe a profile |  |
+| `edge_profiles_archive` | Delete or archive a profile | Yes |
+| `edge_profile_versions_get` | Read one profile version |  |
+| `edge_profile_versions_create` | Start a new draft version |  |
+| `edge_profile_versions_update` | Change a draft version |  |
+| `edge_profile_versions_publish` | Publish a version. Its layout is then frozen | Yes |
+| `edge_profile_versions_deprecate` | Mark a version as outdated | Yes |
+| `edge_profile_code_get` | Get the generated Arduino or MicroPython code |  |
+| `edge_endpoints_profile_draft` | Make a profile from what an endpoint announced |  |
+| `edge_endpoints_expected_profile_set` | Require an endpoint to match a profile | Yes |
+
+## Devices: groups and bulk commands
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `edge_fleet_summary` | Count endpoints by health |  |
+| `edge_endpoint_tags_set` | Replace one endpoint's tags | Yes |
+| `edge_endpoint_tags_bulk` | Add or remove tags on many endpoints | Yes |
+| `edge_groups_list` | List device groups |  |
+| `edge_groups_get` | Read one group |  |
+| `edge_groups_create` | Create a group | Yes |
+| `edge_groups_update` | Change a group | Yes |
+| `edge_groups_delete` | Delete a group |  |
+| `edge_group_grants_list` | List who may use a group's devices |  |
+| `edge_group_grants_create` | Give access to a group's devices | Yes |
+| `edge_group_grants_delete` | Remove group access |  |
+| `edge_batches_create` | Send one command to many devices | Yes |
+| `edge_batches_list` | List bulk commands |  |
+| `edge_batches_get` | Read one bulk command |  |
+| `edge_batch_commands_list` | Read the result for each device |  |
+| `edge_batches_cancel` | Stop a bulk command |  |
+
+## Devices: firmware updates
+
+A rollout sends one firmware image to many devices in stages.
+
+| Tool | What it does | Sensitive |
+|------|--------------|-----------|
+| `edge_signing_keys_list` | List firmware signing keys (public keys) |  |
+| `edge_signing_keys_register` | Register a signing key | Yes |
+| `edge_firmware_list` | List firmware images |  |
+| `edge_firmware_get` | Read one firmware image |  |
+| `edge_rollouts_list` | List rollouts |  |
+| `edge_rollouts_get` | Read one rollout |  |
+| `edge_rollout_targets_list` | Read each device's progress |  |
+| `edge_rollouts_create` | Start a rollout | Yes |
+| `edge_rollouts_pause` | Pause a rollout |  |
+| `edge_rollouts_resume` | Resume a rollout | Yes |
+| `edge_rollouts_abort` | End a rollout |  |
+| `edge_rollouts_rollback` | Send the previous image | Yes |
+
+## Related
+
+- [Platform MCP](/api/platform-mcp)
+- [Platform MCP authoring skills](/api/platform-mcp-authoring-skills)
+- [API authentication](/api/authentication)

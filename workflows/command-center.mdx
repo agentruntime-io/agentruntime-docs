@@ -9,6 +9,8 @@ description: "See what needs your attention across the workspace: approvals, rep
 
 **What you will do on this page:** answer tasks, follow up on missed ones, pause or stop a run, and find out why a run stopped.
 
+Command Center shows what needs attention now. To search all runs with filters, or to manage triggers, use the [Runs](/platform/operate) page.
+
 ## What you see
 
 A strip of four chips runs across the top. Each chip shows a count; click one to switch the list below it.
@@ -38,8 +40,12 @@ There are three kinds of task:
 | **Reply needed** | Click **Reply**, write your message, and click **Send**. Use **Attach file** to add files. On a customer chat, **Hand back to the agent** returns the conversation to the agent without a reply, and the agent answers what the customer wrote meanwhile. **Don't reply** closes the task without sending anything, and those messages are not answered. |
 | **Question from the agent** | Click **Answer**, type your answer, and click **Send answer**. **End run** stops the run instead. |
 
+Each row also shows the time the task was created and a short run ID, so you can tell two runs of the same workflow apart.
+
+An approval row shows the text to review under it when the Human step puts that text in `body`, `content`, or `text` inside its `task_payload`. See [Human tasks](/workflows/human-tasks#add-an-approval-step).
+
 <Warning>
-  **Command Center does not show what you are approving.** An approval row and its side panel show the workflow name, the label **Approval** and a line such as **Approve this reply**. The text itself, for example the AI's draft reply, is not shown here today. To read it first, click **Open in Studio** in the side panel and use **View** next to the approval bar under the canvas, or answer from there. Two runs of the same workflow produce two rows that look identical, with no time or run ID.
+  Text stored under other names does not show as the text to review. If you cannot see what you are approving, click **View**, then **Open in Studio**, and read the step that wrote it before you decide.
 </Warning>
 
 #### What happens when you approve or reject
@@ -55,13 +61,7 @@ There are three kinds of task:
   **A rejected run ends as Success, not as failed or rejected.** The step after the approval is marked **Skipped** and the run's status is **Success**, in **Runs**, in Studio and in **Analytics**. What runs next after a rejection is set by the **When rejected** setting on the Human step. See [Human tasks](/workflows/human-tasks#on-reject).
 </Warning>
 
-<Note>
-  The side panel can stay open after you decide, with **Approve** and **Reject** still showing, while the list behind it says **Nothing needs your approval right now.** Close the panel. If you click **Approve** a second time, you see **Could not save your decision** and **this task was already completed.** Nothing is wrong: the first click worked. An approval cannot be undone.
-</Note>
-
-<Frame caption="After Approve: the toast, and the side panel still open">
-  <img src="/images/workflows/command-center-after-approve.png" alt="Command Center after an approval: the list behind reads 0 Needs you and Nothing needs your approval right now, the side panel for Approve before it goes out is still open with Approve and Reject buttons and a Recent activity list, and a Done toast says The workflow will continue running" />
-</Frame>
+After you decide, the task leaves the list. An approval cannot be undone.
 
 To send a reply or an answer from the keyboard, press **Ctrl+Enter** (**Cmd+Enter** on a Mac) in the text box. See [Keyboard shortcuts and links](/platform/shortcuts-and-links#send-a-reply-from-the-keyboard).
 
@@ -157,7 +157,7 @@ Click **View** to see the step-by-step events. See [Troubleshooting](/platform/t
 
 ## Look at a run
 
-**View** opens a side panel with the workflow name, how the run started (for example **Manual**), any task waiting on you (with its **Approve** and **Reject** buttons), and **Recent activity**, a short list of the latest run events (for example **Step scheduled**, **Step running**, **Human task created**). The panel does not show the text a task asks you to approve; that is only in Workflow Studio. For runs that are in progress or have stopped, the panel also shows the status, any problem, and the run controls. Click **Open in Studio** to see the full run in the **Events** tab.
+**View** opens a side panel with the workflow name, how the run started (for example **Manual**), any task waiting on you (with its **Approve** and **Reject** buttons, and the text to review when the step provides it), and **Recent activity**, a short list of the latest run events (for example **Step scheduled**, **Step running**, **Human task created**). For runs that are in progress or have stopped, the panel also shows the status, any problem, and the run controls. Click **Open in Studio** to see the full run in the **Events** tab.
 
 <Frame caption="The View panel of a run that is waiting for approval">
   <img src="/images/workflows/command-center-view-panel.png" alt="The run side panel with the workflow name, a Needs your approval task with Approve and Reject buttons, a Recent activity list, and an Open in Studio button" />
@@ -185,6 +185,7 @@ Click **View** to see the step-by-step events. See [Troubleshooting](/platform/t
 ## Next steps
 
 - [Human tasks](/workflows/human-tasks): build approval and reply steps
-- [Runs and observability](/workflows/runs-and-command-center): the run lifecycle and step badges
+- [Run lifecycle](/workflows/runs-and-command-center): run controls and step statuses
+- [Runs](/platform/operate): find any run and manage triggers
 - [Run recovery](/workflows/run-recovery): after a failure
 - [Workflow patterns](/workflows/patterns)

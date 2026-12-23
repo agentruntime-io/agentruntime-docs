@@ -6,6 +6,59 @@ description: Keep a command for a device that is offline, check a command's outc
 
 Every device command gets a record: who sent it, when, with which arguments, and how it ended. A command to a device that is offline can wait for the device instead of failing. This page explains both. To send a command in the first place, see [Use a device in a workflow](/devices/use-devices-in-workflows#send-a-command-from-a-workflow).
 
+<Explainer title="A command to a pump that is offline">
+  <Actor id="run" title="Workflow" icon="workflow" />
+  <Actor id="cloud" title="AgentRuntime" icon="cloud" />
+  <Actor id="pump" title="Pump" icon="cpu" />
+
+  <Scenario title="Does not wait" token="set_valve">
+    <Moment at="run" cut="pump" states="run: sending; pump: offline">A workflow tells the pump to open its valve. The pump has lost its connection.</Moment>
+    <Moment at="cloud" tone="bad" cut="pump" states="run: waiting; cloud: no connection">AgentRuntime cannot reach the pump, and the command did not ask to wait.</Moment>
+    <Moment at="run" badge="not_connected" tone="bad" cut="pump" states="run: tool error; cloud: nothing kept">The step gets an error at once. Nothing is kept, so the valve does not open later.</Moment>
+
+```json
+{
+  "device_id": "res_…",
+  "command": "set_valve",
+  "args": { "open": true }
+}
+```
+  </Scenario>
+
+  <Scenario title="Waits, then runs" token="set_valve">
+    <Moment at="run" cut="pump" states="run: sending; pump: offline">The same command, but it may wait up to an hour.</Moment>
+    <Moment at="cloud" badge="queued" tone="wait" cut="pump" states="run: carries on; cloud: keeps command">The step succeeds and the run carries on. The valve has **not** opened yet.</Moment>
+    <Moment at="cloud" tone="wait" states="pump: online">The pump reconnects before the hour is over.</Moment>
+    <Moment at="pump" badge="done" tone="ok" states="cloud: sent; pump: valve open">AgentRuntime sends the command and the pump runs it.</Moment>
+
+```json
+{
+  "device_id": "res_…",
+  "command": "set_valve",
+  "args": { "open": true },
+  "queue_for_s": 3600
+}
+```
+  </Scenario>
+
+  <Scenario title="Waits too long" token="set_valve">
+    <Moment at="run" cut="pump" states="run: sending; pump: offline">The same command again, with the same hour.</Moment>
+    <Moment at="cloud" badge="queued" tone="wait" cut="pump" states="run: carries on; cloud: keeps command">The step succeeds and the command waits.</Moment>
+    <Moment at="cloud" badge="expired" tone="bad" cut="pump" states="cloud: expired">The hour passes and the pump is still offline. The command is never sent, even if the pump returns later.</Moment>
+
+```json
+{
+  "device_id": "res_…",
+  "command": "set_valve",
+  "args": { "open": true },
+  "queue_for_s": 3600
+}
+```
+  </Scenario>
+</Explainer>
+
+These show a command whose [delivery policy](/devices/reliability#delivery-policies) allows waiting.
+
 ## Queue a command for an offline device
 
 By default a command to a device that is not connected answers `not_connected` and nothing is kept. To have it wait, add `queue_for_s` to `device_command`: how many seconds the command may wait for the device.

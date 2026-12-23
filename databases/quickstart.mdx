@@ -1,0 +1,243 @@
+---
+title: Databases quick start
+sidebarTitle: Quick start
+description: Create a database and a narrow API key, then insert, list, update and delete rows with curl or JavaScript. About 5 minutes.
+---
+
+In about 5 minutes you create a database, give your code a key that reaches only that database, and add, read, change and delete a row.
+
+This is the call you end up with. It adds a row:
+
+```bash
+curl -X POST "https://api.agentruntime.io/v1/tenant-data/tenants/$TENANT_ID/databases/db_sales_crm/tables/items/rows" \
+  -H "Authorization: Bearer $DB_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"row": {"title": "First item"}}'
+```
+
+You need the `project_contributor` role or higher, or `tenant_admin`.
+
+## Set up
+
+<Steps>
+  <Step title="Create the database">
+    In the [Console](https://console.agentruntime.io), open **Databases** in the sidebar and click **Create database**. Enter the **Display name** `Sales CRM`. The **Database ID** becomes `db_sales_crm`. Click **Continue**, keep the starter table `items`, click **Continue** again, then click **Create database**.
+
+    **What you should see:** "Database and workflow MCP instance created", then the database page. The table `items` has the columns `id`, `title`, `updated_at` and `updated_by`.
+  </Step>
+  <Step title="Create a key for this database">
+    Open **Settings**, then **API keys**, then **Create API key**. Click the **Database app** template. It ticks **Database rows** (`data:rows`) and **Upload files** (`files:upload`). This quick start needs only the first, so you can untick **Upload files**.
+
+    Under **Which data**, choose the **Database** `db_sales_crm`, the table `items`, and the actions **Read rows**, **Add rows**, **Change rows** and **Delete rows**. Click **Create key**.
+
+    **What you should see:** the key, starting with `pat_`. It is shown once. Keep it in server code, never in a browser.
+  </Step>
+  <Step title="Set two variables">
+    ```bash
+    export DB_KEY="pat_YOUR_TOKEN"
+    curl https://api.agentruntime.io/v1/me -H "Authorization: Bearer $DB_KEY"
+    ```
+
+    **What you should see:** JSON with a `tenant_id`, which is your workspace ID. Set it:
+
+    ```bash
+    export TENANT_ID="YOUR_TENANT_ID"
+    export ROWS="https://api.agentruntime.io/v1/tenant-data/tenants/$TENANT_ID/databases/db_sales_crm/tables/items/rows"
+    ```
+  </Step>
+</Steps>
+
+## Insert, list, update and delete
+
+<Steps>
+  <Step title="Insert a row">
+    ```bash
+    curl -X POST "$ROWS" \
+      -H "Authorization: Bearer $DB_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{"row": {"title": "First item"}}'
+    ```
+
+    **What you should see:** status `201`, like this:
+
+    ```json
+    {
+      "database_id": "db_sales_crm",
+      "inserted": 1,
+      "row": { "title": "First item", "updated_at": "…", "updated_by": "console:YOUR_USER_ID" },
+      "rows": [ { "title": "First item", "updated_at": "…", "updated_by": "console:YOUR_USER_ID" } ],
+      "skipped": 0,
+      "table": "items"
+    }
+    ```
+
+    The answer returns only the columns that were written. **It does not return the new `id`.** List the row to get it. To add several rows at once, send `{"rows": [ ... ]}` with up to 100 rows.
+  </Step>
+  <Step title="List rows with a filter">
+    ```bash
+    curl -G "$ROWS" \
+      -H "Authorization: Bearer $DB_KEY" \
+      --data-urlencode 'where={"and":[{"column":"title","op":"eq","value":"First item"}]}' \
+      --data-urlencode 'order_by=updated_at:desc' \
+      --data-urlencode 'limit=10'
+    ```
+
+    **What you should see:** status `200`:
+
+    ```json
+    {
+      "count": 1,
+      "database_id": "db_sales_crm",
+      "has_more": false,
+      "limit": 10,
+      "offset": 0,
+      "rows": [ { "id": "ROW_ID", "title": "First item", "updated_at": "…", "updated_by": "console:YOUR_USER_ID" } ],
+      "table": "items"
+    }
+    ```
+
+    `count` is the number of rows in this answer, not in the table. One request returns at most 100 rows. When `has_more` is `true`, ask again with `offset`. See [Filters](/guides/nextjs-store-with-databases-and-files#filters) for all operators.
+
+    ```bash
+    export ROW_ID="the id from the answer"
+    ```
+  </Step>
+  <Step title="Update the row">
+    ```bash
+    curl -X PATCH "$ROWS" \
+      -H "Authorization: Bearer $DB_KEY" \
+      -H "Content-Type: application/json" \
+      -d "{\"by_primary_key\": {\"id\": \"$ROW_ID\"}, \"set\": {\"title\": \"First item, renamed\"}}"
+    ```
+
+    **What you should see:** `"updated_count": 1` and the changed columns under `row`. `0` means no row has that `id`.
+  </Step>
+  <Step title="Delete the row">
+    ```bash
+    curl -X DELETE "$ROWS" \
+      -H "Authorization: Bearer $DB_KEY" \
+      -H "Content-Type: application/json" \
+      -d "{\"by_primary_key\": {\"id\": \"$ROW_ID\"}}"
+    ```
+
+    **What you should see:**
+
+    ```json
+    { "database_id": "db_sales_crm", "deleted_count": 1, "table": "items" }
+    ```
+
+    A delete cannot be undone.
+  </Step>
+</Steps>
+
+<Warning>
+  Put only the primary key (here `id`) in `by_primary_key`. The API matches rows on whatever columns you send there. If you send a column that many rows share, the update or delete applies to **all** of them.
+</Warning>
+
+## The same in JavaScript
+
+Save this as `quickstart.mjs` and run it with `node quickstart.mjs` (Node 18 or newer). It reads the variables you set above.
+
+```js
+const { DB_KEY, TENANT_ID } = process.env;
+const rows = `https://api.agentruntime.io/v1/tenant-data/tenants/${TENANT_ID}/databases/db_sales_crm/tables/items/rows`;
+
+async function call(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${DB_KEY}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(`${res.status} ${data.error}: ${data.message}`);
+  return data;
+}
+
+const title = `From JavaScript ${Date.now()}`;
+await call("POST", rows, { row: { title } });
+
+const where = JSON.stringify({ and: [{ column: "title", op: "eq", value: title }] });
+const list = await call("GET", `${rows}?${new URLSearchParams({ where })}`);
+const id = list.rows[0].id;
+
+await call("PATCH", rows, { by_primary_key: { id }, set: { title: `${title}, renamed` } });
+console.log(await call("DELETE", rows, { by_primary_key: { id } }));
+```
+
+**What you should see:** an object with `deleted_count: 1`.
+
+## What gets refused
+
+### A table the key has no rule for
+
+The key has a rule for `items` only.
+
+<Tabs>
+  <Tab title="Allowed">
+    ```bash
+    curl "$ROWS" -H "Authorization: Bearer $DB_KEY"
+    ```
+
+    Status `200` with the rows.
+  </Tab>
+  <Tab title="Refused">
+    ```bash
+    curl "https://api.agentruntime.io/v1/tenant-data/tenants/$TENANT_ID/databases/db_sales_crm/tables/orders/rows" \
+      -H "Authorization: Bearer $DB_KEY"
+    ```
+
+    Status `403`:
+
+    ```json
+    { "error": "data_access_denied", "message": "This key may not read rows of db_sales_crm.orders." }
+    ```
+  </Tab>
+</Tabs>
+
+### A filter AgentRuntime cannot read
+
+A wrong filter is refused. It is never ignored, so it cannot return every row by mistake.
+
+<Tabs>
+  <Tab title="Correct filter">
+    ```bash
+    curl -G "$ROWS" -H "Authorization: Bearer $DB_KEY" \
+      --data-urlencode 'where={"and":[{"column":"title","op":"eq","value":"First item"}]}'
+    ```
+
+    Status `200` with the matching rows.
+  </Tab>
+  <Tab title="Wrong key">
+    ```bash
+    curl -G "$ROWS" -H "Authorization: Bearer $DB_KEY" \
+      --data-urlencode 'where={"filter":[{"column":"title","op":"eq","value":"First item"}]}'
+    ```
+
+    Status `400`:
+
+    ```json
+    {
+      "error": "validation_error",
+      "message": "invalid where: where: unknown key \"filter\" (a group has \"and\", \"or\", \"and_groups\"; a condition has \"column\", \"op\", \"value\")"
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Common problems
+
+| What you see | What to do |
+|--------------|------------|
+| `401` | The key is wrong or revoked. Create a new one. |
+| `403` with `data_access_denied` | Check the key's rules. Keys cannot be edited, so create a new key and revoke the old one. |
+| `403` with "tenant_id does not match the current workspace" | Use the `tenant_id` from `/v1/me` with the same key. |
+| `400` with `validation_error` | Read `message`. It names the column or the part of the filter. |
+
+## Next steps
+
+- [Databases overview](/databases/overview): workflows, column types and limits
+- [Database keys](/api/authentication#database-keys): every rule about narrow keys
+- [Next.js store with databases and files](/guides/nextjs-store-with-databases-and-files): a complete app with photos

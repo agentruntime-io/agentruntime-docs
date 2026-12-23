@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: The AgentRuntime REST endpoints for workflows, runs, human tasks, triggers, connections, MCP, billing, and API keys.
+description: The AgentRuntime REST endpoints for workflows, runs, human tasks, triggers, connections, MCP, billing, databases, files, and API keys.
 ---
 
 This page lists the public REST endpoints you can call from scripts, CI jobs, and your own apps. It is for developers who already know what they want to automate and need the exact path, method, and permission.
@@ -43,7 +43,7 @@ Successful calls return JSON. Errors return a JSON body like `{ "error": "..." }
 | `404` | The resource does not exist, or you cannot see it |
 | `409` | A conflict, for example `revision_conflict` when you save over a newer version of a workflow |
 | `422` | Validation error (workflow graph, bindings, billing) |
-| `429` | Rate limited. Wait for the `Retry-After` header, then retry |
+| `429` | Rate limited. Wait for the time in `Retry-After` when the answer has it. If not, back off and retry |
 | `5xx` | Temporary server error. Retry with exponential backoff |
 
 ---
@@ -58,7 +58,7 @@ A workflow has one **Live** copy (the **draft** in the Console) that you edit an
 | `POST` | `/v1/workflows` | contributor+ | Create a workflow |
 | `GET` | `/v1/workflows/{id}` | viewer+ | Get a workflow (the Live copy by default) |
 | `PATCH` | `/v1/workflows/{id}` | contributor+ | Update the Live copy (name, description, graph, or saved run defaults) |
-| `DELETE` | `/v1/workflows/{id}` | contributor+ | Archive the workflow |
+| `DELETE` | `/v1/workflows/{id}` | project_admin | Archive the workflow |
 | `POST` | `/v1/workflows/{id}/versions` | contributor+ | Publish a version (freezes the Live copy) |
 | `GET` | `/v1/workflows/{id}/versions` | viewer+ | List published versions |
 | `POST` | `/v1/workflows/{id}/validate` | contributor+ | Check a graph without running it (a dry run) |
@@ -266,7 +266,14 @@ Create a trigger:
 
 The response is `201` with the `trigger`. For an HTTP trigger it also has `ingress_url` and `signing_secret`, which is shown **once**. A trigger has a `status` of `active`, `paused`, `needs_owner` (the person it runs as can no longer run it) or `needs_attention` (an app refused the registration). You cannot change `kind`, `event`, `source`, or `workflow_id` with `PATCH`: delete the trigger and create a new one.
 
-Reading triggers needs `workflow:read` or `webhook:read`. Changing them needs `workflow:edit`, `workflow:run` or `webhook:manage`. Creating an HTTP, app or phone trigger, or making a new signing secret, also needs `webhook:manage`. See [Scopes](/integrations/triggers#scopes).
+A PAT needs these scopes for triggers:
+
+- **Read**: `workflow:read` or `webhook:manage`.
+- **Create, resume, test, or replay**: `workflow:run`. An HTTP, app, or phone trigger also needs `webhook:manage`.
+- **Change, pause, or delete**: `webhook:manage` for HTTP, app, and phone triggers, and `workflow:edit` or `workflow:run` for schedules and workspace events. A change to what runs also needs `workflow:run`.
+- **New signing secret or app address**: `webhook:manage`.
+
+See [Scopes](/integrations/triggers#scopes).
 
 The sender of an HTTP trigger does **not** use a token. Each request needs:
 
@@ -288,7 +295,6 @@ A connection stores the credentials AgentRuntime uses to reach another service. 
 | `POST` | `/v1/connections` | contributor+ | Create a custom connection |
 | `PATCH` | `/v1/connections/{id}` | contributor+ | Update a connection |
 | `DELETE` | `/v1/connections/{id}` | project_admin | Delete a connection |
-| `GET` | `/v1/connections/{id}/credentials` | viewer+ | Credential metadata (key names, not secret values) |
 
 ### Google
 
@@ -310,7 +316,7 @@ A connection stores the credentials AgentRuntime uses to reach another service. 
 
 ---
 
-## MCP servers and instances
+## MCP servers and instances {#mcp}
 
 An **MCP instance** is a tool server (such as Postgres or GitHub) installed in your workspace. See [MCP instances](/integrations/mcp-instances) and [Custom MCP servers](/integrations/custom-mcp-servers).
 
@@ -348,8 +354,6 @@ Read calls (`GET`) are **viewer+**. Create and update calls (`POST`, `PATCH`) ar
 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
-| `POST` | `/v1/autopilot/chat` | viewer+ | Send a message to the Copilot |
-| `GET` | `/v1/autopilot/stream` | viewer+ | Stream the Copilot's reply |
 | `GET` | `/v1/llm-provider-keys/catalog` | viewer+ | The LLM keys available to your workspace |
 | `GET` | `/v1/llm/models/catalog` | viewer+ | The models you can pick in workflows and agents |
 
@@ -403,7 +407,7 @@ All analytics endpoints are `GET` and **viewer+**. They accept `window=month|wee
 
 ---
 
-## Billing
+## Billing {#billing-endpoints}
 
 Read endpoints need billing read access. Changes (trial, subscription, top-ups, codes) need **tenant_admin**. See [Billing and credits](/platform/billing-and-credits).
 
@@ -430,7 +434,7 @@ Read endpoints need billing read access. Changes (trial, subscription, top-ups, 
 
 ## Databases (Tenant Data)
 
-These routes work on the databases of your workspace. They live under `/v1/tenant-data/tenants/{tenant}/databases`, where `{tenant}` is your workspace id (from `GET /v1/me`). A PAT can reach them with `mcp:read` or `mcp:write` (every database), or with `data:rows` (only the databases, tables, and actions listed on the key). See [Database keys](/api/authentication#database-keys).
+These routes work on the databases of your workspace. To try them, follow the [Databases quick start](/databases/quickstart). They live under `/v1/tenant-data/tenants/{tenant}/databases`, where `{tenant}` is your workspace id (from `GET /v1/me`). A PAT can reach them with `mcp:read` or `mcp:write` (every database), or with `data:rows` (only the databases, tables, and actions listed on the key). See [Database keys](/api/authentication#database-keys).
 
 | Method | Path (after `/databases`) | `mcp:read` / `mcp:write` | `data:rows` key needs |
 |--------|---------------------------|--------------------------|-----------------------|
@@ -447,7 +451,40 @@ A call refused by a key's rules answers `403` with `{"error":"data_access_denied
 
 ## Work files
 
-Work files live under `/v1/work/files`. A PAT reads them with `work:read` and changes them with `work:write`. A key with only `files:upload` may call these five routes and nothing else:
+Work files live under `/v1/work/files`. A PAT reads them with `work:read` and changes them with `work:write`. See [Storage API](/storage/api) for the full guide.
+
+| Method | Path | Scope | Description |
+|--------|------|-------|-------------|
+| `GET` | `/v1/work/files` | `work:read` | List files, newest first. `limit` (default 100) and `offset` |
+| `GET` | `/v1/work/files/{id}` | `work:read` | One file record |
+| `GET` | `/v1/work/files/{id}/presign-download` | `work:read` | A short-lived `downloadUrl` |
+| `PATCH` | `/v1/work/files/{id}` | `work:write` | Rename a file or change its metadata |
+| `DELETE` | `/v1/work/files/{id}` | `work:write` | Delete a file. There is no undo |
+
+List files:
+
+```bash
+curl "https://api.agentruntime.io/v1/work/files?limit=10" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN"
+```
+
+Get a download address, then fetch `downloadUrl` without your token:
+
+```bash
+curl "https://api.agentruntime.io/v1/work/files/FILE_ID/presign-download" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN"
+```
+
+Delete a file:
+
+```bash
+curl -X DELETE "https://api.agentruntime.io/v1/work/files/FILE_ID" \
+  -H "Authorization: Bearer pat_YOUR_TOKEN"
+```
+
+### Upload routes
+
+A key with only `files:upload` may call these five routes and nothing else. `work:write` allows them too.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -463,7 +500,7 @@ To read an uploaded photo back, use `rows?expand=files` on a table the key may r
 
 ## Personal access tokens
 
-Most people create tokens in the Console under **Settings → API keys**. These endpoints do the same from code.
+Create tokens in the Console under **Settings → API keys**. An API key with `pat:read` can list tokens. Creating, revealing, and revoking a token needs a signed-in Console session: an API key gets `403`.
 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|

@@ -1,0 +1,217 @@
+---
+title: Build an MCP server
+description: Write your own MCP server with the AgentRuntime SDK for Python, Go, or TypeScript, host it, and use its tools in workflows.
+---
+
+An **MCP server** is a small web service that offers **tools** (named actions with typed inputs) over the Model Context Protocol. Build one when the catalog has no connector for your system, for example an internal API. Then [register it](/integrations/custom-mcp-servers) and your workflows call its tools like any other connector.
+
+## Do you need an SDK?
+
+No. Any MCP server works if it meets these requirements:
+
+- It uses **streamable HTTP** and has a public URL.
+- It is **stateless**: a `tools/call` request must work without a session ID. AgentRuntime does not send one back to your server during a run.
+- It answers with **JSON** (`Content-Type: application/json`, status `200`), not an event stream.
+
+AgentRuntime publishes three open SDKs that handle the protocol for you:
+
+| Language | Package | Source |
+|----------|---------|--------|
+| Python 3.10+ | [`agentruntime-mcp`](https://pypi.org/project/agentruntime-mcp/) | [agentruntime-mcp](https://github.com/agentruntime-io/agentruntime-mcp) |
+| Go 1.25+ | `github.com/agentruntime-io/agentruntime-mcp-go` | [agentruntime-mcp-go](https://github.com/agentruntime-io/agentruntime-mcp-go) |
+| TypeScript, Node.js 20+ | [`@agentruntime-labs/agentruntime-mcp`](https://www.npmjs.com/package/@agentruntime-labs/agentruntime-mcp) | [agentruntime-mcp-ts](https://github.com/agentruntime-io/agentruntime-mcp-ts) |
+
+## Quick start
+
+Each example is one tool, `add`, served on port `8012`. Create `config.yaml` next to your code:
+
+```yaml config.yaml
+server:
+  name: "MyServer"
+  host: "127.0.0.1"
+  port: 8012
+  stateless_http: true
+
+tracing:
+  enabled: false
+```
+
+Keep `stateless_http: true`. Then pick your language.
+
+<Tabs>
+  <Tab title="Python">
+    Install:
+
+    ```bash
+    pip install agentruntime-mcp "fastmcp>=2.10,<3"
+    ```
+
+    ```python server.py
+    from agentruntime.mcp.decorators import tool
+    from agentruntime.mcp.runtime import run
+
+    @tool(name="add", description="Add two numbers")
+    def add(a: float, b: float) -> dict:
+        return {"result": a + b}
+
+    if __name__ == "__main__":
+        run("config.yaml")
+    ```
+
+    ```bash
+    python server.py
+    ```
+
+    The SDK also adds a `list_tools` tool, so you see two tools when you register the server.
+  </Tab>
+  <Tab title="Go">
+    Install:
+
+    ```bash
+    go mod init example.com/my-server
+    go get github.com/agentruntime-io/agentruntime-mcp-go@v0.11.0
+    ```
+
+    ```go main.go
+    package main
+
+    import (
+    	"context"
+    	"log"
+
+    	agentmcp "github.com/agentruntime-io/agentruntime-mcp-go"
+    	"github.com/modelcontextprotocol/go-sdk/mcp"
+    )
+
+    type AddInput struct {
+    	A float64 `json:"a" jsonschema:"required"`
+    	B float64 `json:"b" jsonschema:"required"`
+    }
+
+    type AddOutput struct {
+    	Result float64 `json:"result"`
+    }
+
+    func add(ctx context.Context, req *mcp.CallToolRequest, in AddInput) (*mcp.CallToolResult, AddOutput, error) {
+    	return nil, AddOutput{Result: in.A + in.B}, nil
+    }
+
+    func main() {
+    	err := agentmcp.Run("config.yaml", func(server *mcp.Server, _ map[string]any) {
+    		mcp.AddTool(server, &mcp.Tool{Name: "add", Description: "Add two numbers"}, add)
+    	})
+    	log.Fatal(err)
+    }
+    ```
+
+    ```bash
+    go mod tidy
+    go run .
+    ```
+  </Tab>
+  <Tab title="TypeScript">
+    Create `package.json` first. The `overrides` block is required: with newer versions of the underlying MCP library, a stateless server built with this SDK fails after its first request.
+
+    ```json package.json
+    {
+      "type": "module",
+      "overrides": {
+        "@modelcontextprotocol/server": "2.0.0-alpha.2",
+        "@modelcontextprotocol/node": "2.0.0-alpha.2"
+      }
+    }
+    ```
+
+    Install:
+
+    ```bash
+    npm install @agentruntime-labs/agentruntime-mcp zod @cfworker/json-schema
+    ```
+
+    ```typescript server.ts
+    import { z } from "zod";
+    import { tool, run } from "@agentruntime-labs/agentruntime-mcp";
+
+    tool({
+      name: "add",
+      description: "Add two numbers",
+      inputSchema: z.object({ a: z.number(), b: z.number() }),
+      outputSchema: z.object({ result: z.number() }),
+      execute: async (args) => ({ result: args.a + args.b }),
+    });
+
+    run("config.yaml");
+    ```
+
+    ```bash
+    npx tsx server.ts
+    ```
+  </Tab>
+</Tabs>
+
+The server now listens on port `8012`. Check it from a second terminal:
+
+```bash
+curl -s http://127.0.0.1:8012/mcp \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+You should see a JSON answer that lists `add`.
+
+## Configuration and credentials
+
+Your server keeps its own secrets. Read API keys and passwords from environment variables or your host's secret store.
+
+- When you register a server in the Console, AgentRuntime does not send your workspace's [connections](/integrations/connections) to it. The exceptions are the Grafana and Google options described in [Custom MCP servers](/integrations/custom-mcp-servers#credentials).
+- Leave the `config:` section out of `config.yaml`. It is for connectors that AgentRuntime hosts. With required keys in it, your server waits for settings it cannot fetch, and tool calls fail.
+- `HOST` and `PORT` environment variables override `config.yaml`.
+
+Do not take secrets as tool inputs. Inputs are part of the workflow and its run history.
+
+## Check who is calling
+
+<Warning>
+  A server you register in the Console cannot verify that a request came from AgentRuntime. During a run, AgentRuntime sends no API key, token, or signature that you can check. Anyone who learns your URL can call your tools.
+</Warning>
+
+Protect the server yourself:
+
+- Put a long random segment in the URL, and have your reverse proxy forward only that path to `/mcp`. For example, register `https://tools.example.com/LONG_RANDOM_VALUE/mcp`. People in your workspace who can view MCP servers can see this URL.
+- Give the server the least access it needs. Think twice before you offer tools that delete data or spend money.
+- Log each call, and change the URL if you see calls you did not make.
+
+Do not require an `Authorization` header: run calls arrive without one and would fail. While AgentRuntime registers or checks your server, it does send a temporary bearer token. Do not log it.
+
+## Host it
+
+Run the server on any host or container platform that gives you a public HTTPS URL.
+
+- In a container, set `HOST=0.0.0.0`.
+- Go only: if a proxy or tunnel on the same machine forwards to `127.0.0.1` and requests are refused because of the `Host` header, set `MCP_DISABLE_LOCALHOST_PROTECTION=true`.
+- Your MCP URL ends in the MCP path, for example `https://tools.example.com/mcp`.
+
+## Register it
+
+Follow [Custom MCP servers](/integrations/custom-mcp-servers). In the form, set **Bridge vendor** to **Custom (no auth mapping)**.
+
+## Tips for good tools
+
+- Give each tool a clear name and description. People and AI models choose tools by them.
+- Report a failure as a tool error: raise or return an error inside the tool, and the SDK marks the result with `isError`. A protocol-level JSON-RPC error does not reach the run.
+- Mark tools that change nothing with the MCP `readOnlyHint` annotation. Without it, AgentRuntime guesses from the tool name.
+
+## Common problems
+
+| Problem | What to do |
+|---------|------------|
+| Registration shows "No tools discovered" | Run the `curl` check against your public URL |
+| Registration works, but runs fail | Make sure the server is stateless and answers with JSON, and that it does not require an `Authorization` header |
+| TypeScript: the first request works, the next fails | Add the `overrides` block, delete `node_modules` and `package-lock.json`, and install again |
+| Python: errors on start after an upgrade | Install `fastmcp` below version 3, as shown above |
+
+## Next steps
+
+- [Custom MCP servers](/integrations/custom-mcp-servers)
+- [MCP instances](/integrations/mcp-instances)
